@@ -18,6 +18,20 @@ try:
 except ImportError:
     alertas = None
 
+ZONAS_VALIDAS_BASE = ["Norte", "Sur", "Este", "Oeste", "Centro"]
+
+
+def _obtener_zonas_validas() -> list[str]:
+    """Obtiene la lista de zonas válidas desde almacenamiento o usa una base."""
+    if almacenamiento and hasattr(almacenamiento, "obtener_zonas"):
+        try:
+            zonas = almacenamiento.obtener_zonas()
+            if isinstance(zonas, list) and zonas:
+                return zonas
+        except Exception:
+            pass
+    return ZONAS_VALIDAS_BASE
+
 
 def pedir_texto_obligatorio(etiqueta: str) -> str:
     """Pide un texto no vacío con reintento."""
@@ -42,10 +56,37 @@ def pedir_numero_flotante(etiqueta: str) -> float:
 
 
 def validar_registro(registro: dict[str, Any]) -> tuple[bool, str]:
-    """Conecta con validaciones.py de SaraCo (CLM-23) o usa validación base."""
-    if validaciones and hasattr(validaciones, "validar_registro"):
-        return validaciones.validar_registro(registro)
-    return True, "Validación provisional OK"
+    """Valida el registro usando las funciones de validaciones.py con try-except."""
+    if not validaciones:
+        return True, "Validación provisional OK"
+
+    zonas_validas = _obtener_zonas_validas()
+
+    try:
+        if hasattr(validaciones, "validar_fecha"):
+            if not validaciones.validar_fecha(registro.get("fecha", "")):
+                return False, "Fecha no válida (usa formato DD/MM/YYYY y que no sea futura)."
+
+        if hasattr(validaciones, "validar_zona"):
+            if not validaciones.validar_zona(registro.get("zona", ""), zonas_validas):
+                return False, f"Zona no válida. Zonas permitidas: {', '.join(zonas_validas)}."
+
+        controles_numericos = [
+            ("temperatura", "validar_temperatura", "Temperatura fuera de rango (-20 a 50 °C)."),
+            ("humedad", "validar_humedad", "Humedad fuera de rango (0 a 100 %)."),
+            ("viento", "validar_viento", "Viento fuera de rango (0 a 150 km/h)."),
+            ("lluvia", "validar_lluvia", "Lluvia no válida (debe ser 0 mm o superior)."),
+        ]
+
+        for campo, nombre_func, mensaje_error in controles_numericos:
+            if hasattr(validaciones, nombre_func):
+                funcion_val = getattr(validaciones, nombre_func)
+                if not funcion_val(registro.get(campo)):
+                    return False, mensaje_error
+
+        return True, "Registro válido"
+    except Exception as error:
+        return False, f"Error al validar el registro: {error}"
 
 
 def guardar_registro(registro: dict[str, Any]) -> None:
@@ -67,12 +108,16 @@ def evaluar_alertas(registro: dict[str, Any]) -> list[str]:
 
 
 def validar_zona_entrada(zona: str) -> tuple[bool, str]:
-    """Conecta con validar_zona de SaraCo o aplica validación provisional."""
+    """Conecta con validar_zona(zona, zonas_validas) de Sara con try-except."""
+    zonas_validas = _obtener_zonas_validas()
     if validaciones and hasattr(validaciones, "validar_zona"):
-        resultado = validaciones.validar_zona(zona)
-        if isinstance(resultado, tuple) and len(resultado) == 2:
-            return bool(resultado[0]), str(resultado[1])
-        return bool(resultado), "Zona no válida."
+        try:
+            es_valida = bool(validaciones.validar_zona(zona, zonas_validas))
+            if es_valida:
+                return True, "Zona válida"
+            return False, f"Zona no válida. Zonas permitidas: {', '.join(zonas_validas)}."
+        except Exception as error:
+            return False, f"Error al validar la zona: {error}"
     if not zona.strip():
         return False, "La zona no puede estar vacía."
     return True, "Zona válida"
@@ -127,7 +172,7 @@ def opcion_registrar() -> None:
     """Flujo completo de la opción 1: Registrar medición climática."""
     print("\n--- Registrar nueva medición en CLIMEGREEN ---")
     while True:
-        fecha = pedir_texto_obligatorio("Fecha (YYYY-MM-DD): ")
+        fecha = pedir_texto_obligatorio("Fecha (DD/MM/YYYY): ")
         zona = pedir_texto_obligatorio("Zona / Distrito: ")
         temperatura = pedir_numero_flotante("Temperatura (°C): ")
         humedad = pedir_numero_flotante("Humedad (%): ")
