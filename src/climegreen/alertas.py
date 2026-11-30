@@ -1,4 +1,4 @@
-""" Módulo de evaluación de alertas climáticas (calor, viento y lluvia)."""
+"""  Módulo de evaluación de alertas climáticas (calor, viento y lluvia)."""
 
 REGLAS_POR_VARIABLE: dict[str, tuple[tuple[float, float, str, str, str], ...]] = {
     "temperatura": (
