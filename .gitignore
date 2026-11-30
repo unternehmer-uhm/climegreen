@@ -36,3 +36,5 @@ Thumbs.db
 
 # Metadatos de archivos descargados en Windows
 *:Zone.Identifier
+# Datos generados automáticamente
+data/processed/

@@ -3,13 +3,7 @@ import csv
 import json
 from pathlib import Path
 
-
-# Rutas del proyecto
-RAIZ = Path(__file__).resolve().parent.parent
-
-RUTA_CSV = RAIZ / "data/raw/datos_meteorologicos_prueba.csv"
-RUTA_JSON = RAIZ / "data/datos.json"
-
+from climegreen.config import RUTA_CSV, RUTA_JSON
 
 def convertir_dataset(ruta_csv, ruta_json):
     """Convierte el CSV meteorológico al JSON de ClimeGreen."""
@@ -30,6 +24,8 @@ def convertir_dataset(ruta_csv, ruta_json):
             }
 
             datos.append(registro)
+
+    Path(ruta_json).parent.mkdir(parents=True, exist_ok=True)
 
     with open(ruta_json, "x", encoding="utf-8") as archivo:
         json.dump(

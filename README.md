@@ -172,7 +172,7 @@ El proyecto incorpora un dataset meteorológico de prueba
 correspondiente a Madrid durante el año 2025.
 
 - Archivo CSV: `data/raw/datos_meteorologicos_prueba.csv`.
-- Archivo JSON: `data/datos.json`.
+- Archivo JSON: `data/processed/datos.json`.
 - Periodo: del 01/01/2025 al 31/12/2025.
 - Total de registros: 1.825.
 - Frecuencia: diaria.

@@ -1,19 +1,8 @@
-#
 import json
 import shutil
 import tempfile
 from pathlib import Path
 
-
-# Zonas geográficas admitidas por ClimeGreen.
-# Zonas geográficas de Madrid admitidas por ClimeGreen.
-ZONAS_VALIDAS = [
-    "Centro",
-    "Norte",
-    "Sur",
-    "Este",
-    "Oeste"
-]
 
 #funcion para cargar y leer los datos
 def cargar_datos(ruta_json) -> list[dict]:
