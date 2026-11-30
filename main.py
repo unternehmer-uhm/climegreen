@@ -1,5 +1,6 @@
 """Módulo principal de la aplicación CLIMEGREEN."""
 
+from pathlib import Path
 from typing import Any
 
 # Intentamos importar los módulos del equipo si ya tienen funciones definidas
@@ -19,6 +20,27 @@ except ImportError:
     alertas = None
 
 ZONAS_VALIDAS_BASE = ["Norte", "Sur", "Este", "Oeste", "Centro"]
+RUTA_DATOS_DEFECTO = Path("data/datos.json")
+RUTA_HISTORICO_INICIAL = Path("data/clima_historico.json")
+
+
+def _resolver_ruta_datos() -> str:
+    """Devuelve la ruta del archivo JSON a utilizar."""
+    if RUTA_DATOS_DEFECTO.exists():
+        return str(RUTA_DATOS_DEFECTO)
+    if RUTA_HISTORICO_INICIAL.exists():
+        return str(RUTA_HISTORICO_INICIAL)
+    return str(RUTA_DATOS_DEFECTO)
+
+
+def _cargar_lista_registros() -> list[dict[str, Any]]:
+    """Carga los registros desde almacenamiento.py si está disponible."""
+    if almacenamiento and hasattr(almacenamiento, "cargar_datos"):
+        ruta = _resolver_ruta_datos()
+        datos = almacenamiento.cargar_datos(ruta)
+        if isinstance(datos, list):
+            return datos
+    return []
 
 
 def _obtener_zonas_validas() -> list[str]:
@@ -89,18 +111,26 @@ def validar_registro(registro: dict[str, Any]) -> tuple[bool, str]:
         return False, f"Error al validar el registro: {error}"
 
 
-def guardar_registro(registro: dict[str, Any]) -> None:
-    """Conecta con agregar_registro de Doramas (CLM-24) o usa respaldo provisional."""
+def guardar_registro(registro: dict[str, Any]) -> bool:
+    """Conecta con cargar_datos, agregar_registro y guardar_datos de Doramas."""
     if almacenamiento and hasattr(almacenamiento, "agregar_registro"):
-        almacenamiento.agregar_registro(registro)
-    else:
-        print("[Pendiente almacenamiento] Registro preparado para guardar:", registro)
+        ruta = str(RUTA_DATOS_DEFECTO)
+        datos = _cargar_lista_registros()
+        anadido = almacenamiento.agregar_registro(datos, registro)
+        if not anadido:
+            return False
+        if hasattr(almacenamiento, "guardar_datos"):
+            almacenamiento.guardar_datos(ruta, datos)
+        return True
+
+    print("[Pendiente almacenamiento] Registro preparado para guardar:", registro)
+    return True
 
 
 def evaluar_alertas(registro: dict[str, Any]) -> list[str]:
     """Conecta con alertas.py de Susana (CLM-25) o usa respaldo provisional."""
-    if alertas and hasattr(alertas, "evaluar_alertas"):
-        resultado = alertas.evaluar_alertas(registro)
+    if alertas and hasattr(alertas, "evaluar_registro"):
+        resultado = alertas.evaluar_registro(registro)
         if isinstance(resultado, list):
             return resultado
         return [str(resultado)] if resultado else []
@@ -124,11 +154,12 @@ def validar_zona_entrada(zona: str) -> tuple[bool, str]:
 
 
 def obtener_registros_por_zona(zona: str) -> list[dict[str, Any]]:
-    """Conecta con filtrar_por_zona de Doramas o devuelve lista vacía provisional."""
+    """Conecta con cargar_datos y filtrar_por_zona de Doramas."""
+    datos = _cargar_lista_registros()
     if almacenamiento and hasattr(almacenamiento, "filtrar_por_zona"):
-        datos = almacenamiento.filtrar_por_zona(zona)
-        if isinstance(datos, list):
-            return datos
+        filtrados = almacenamiento.filtrar_por_zona(datos, zona)
+        if isinstance(filtrados, list):
+            return filtrados
     return []
 
 
@@ -198,14 +229,20 @@ def opcion_registrar() -> None:
             return
 
         try:
-            guardar_registro(registro)
+            guardado = guardar_registro(registro)
         except Exception as error:
             print(f"\nError al guardar el registro: {error}")
             return
 
+        if not guardado:
+            print("No se guardó el registro porque ya existía o no se pudo añadir.")
+            return
+
         lista_alertas = evaluar_alertas(registro)
         print("\nRegistro completado correctamente.")
-        if lista_alertas:
+        if alertas and hasattr(alertas, "formatear_bloque_alertas"):
+            print(alertas.formatear_bloque_alertas(lista_alertas, zona=registro.get("zona")))
+        elif lista_alertas:
             print("Alertas generadas:")
             for alerta in lista_alertas:
                 print(f" - {alerta}")
