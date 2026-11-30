@@ -1,5 +1,5 @@
 #===========================================
-# 5. APLICACIÓN GRÁFICA CLIMEGREEN
+#  5. APLICACIÓN GRÁFICA CLIMEGREEN
 # ==========================================
 class ClimeGreenApp:
     """Aplicación principal de gestión y monitorización climática."""
