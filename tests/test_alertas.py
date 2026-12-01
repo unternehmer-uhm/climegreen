@@ -2,7 +2,7 @@
 
 import pytest
 
-from alertas import evaluar_alertas, evaluar_registro, formatear_bloque_alertas
+from climegreen.core.alertas import evaluar_alertas, evaluar_registro, formatear_bloque_alertas
 
 
 def test_sin_alertas_en_condiciones_normales() -> None:

@@ -23,17 +23,26 @@ Aplicación de terminal (MVP) desarrollada para el **Departamento de Resiliencia
 ## Estructura del proyecto
 
 ```text
-climegreen/
-├── data/
-│   └── clima_historico.json   # Dataset inicial (mock) e histórico persistente
-├── logs/
-│   └── climegreen.log         # Registro de eventos (generado al ejecutar)
-├── tests/
-│   └── test_app.py            # Pruebas unitarias con pytest
-├── alertas.py                 # Lógica de alertas meteorológicas y estadísticas
-├── almacenamiento.py          # Lectura/escritura JSON, filtrado y duplicados
-├── main.py                    # Punto de entrada y menú interactivo de consola
-├── validaciones.py            # Validación de fechas, textos y rangos numéricos
-├── .gitignore                 # Exclusiones de Git (venv, cache, logs)
-├── requirements.txt           # Dependencias externas del proyecto
-└── README.md                  # Documentación del proyecto
+climegreen/                      # Paquete principal de la aplicación
+├── __init__.py                  # Metadatos del paquete (versión)
+├── __main__.py                  # Permite: python -m climegreen
+├── config.py                    # Zonas válidas y rutas (fuente única de verdad)
+├── core/                        # Lógica de negocio (sin dependencias de UI)
+│   ├── __init__.py              # Reexporta la API pública del core
+│   ├── validaciones.py          # Validación de fechas, zonas y rangos numéricos
+│   ├── almacenamiento.py        # Lectura/escritura JSON, duplicados y filtrado
+│   └── alertas.py               # Umbrales y evaluación de alertas meteorológicas
+├── ui/                          # Capa de presentación
+│   ├── __init__.py
+│   └── cli.py                   # Menú interactivo de consola (orquestación)
+└── scripts/                     # Utilidades de desarrollo/datos
+    ├── __init__.py
+    └── convertir_dataset.py     # Conversión CSV -> JSON (usa escribir_json)
+
+data/                            # Dataset (datos.json, raw/*.csv)
+tests/                           # Pruebas pytest (importan climegreen.core.*)
+main.py                          # Lanzador: python main.py
+pyproject.toml                   # Configuración del paquete y herramientas
+conftest.py                      # Soporte de imports para pytest
+logs/climegreen.log              # Registro de eventos (generado al ejecutar)
+```

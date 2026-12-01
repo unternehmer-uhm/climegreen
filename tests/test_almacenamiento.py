@@ -1,7 +1,7 @@
 
 import json
 
-from almacenamiento import (
+from climegreen.core.almacenamiento import (
     cargar_datos,
     guardar_datos,
     agregar_registro,

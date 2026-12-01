@@ -1,4 +1,4 @@
-from validaciones import (
+from climegreen.core.validaciones import (
     validar_fecha, validar_temperatura, validar_humedad,
     validar_viento, validar_lluvia, validar_zona,
 )

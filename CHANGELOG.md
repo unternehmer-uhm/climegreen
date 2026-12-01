@@ -4,6 +4,22 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [No publicado]
 
+### Cambiado
+
+- **Reestructuración modular del proyecto**: los módulos sueltos de la raíz pasan a formar el paquete `climegreen/` con separación por capas:
+  - `climegreen/core/`: lógica de negocio (`validaciones.py`, `almacenamiento.py`, `alertas.py`).
+  - `climegreen/ui/cli.py`: menú interactivo (antes `main.py`), ahora solo orquesta.
+  - `climegreen/config.py`: única fuente de verdad para `ZONAS_VALIDAS` y rutas de datos.
+  - `climegreen/scripts/convertir_dataset.py`: utilidades de datos.
+- Eliminados los duplicados detectados en la auditoría: la lista de zonas ya no se repite entre módulos y la serialización JSON se centraliza en `almacenamiento.escribir_json()` (reutilizada por el script de conversión).
+- `main.py` en la raíz se conserva como lanzador mínimo; también disponible `python -m climegreen` y el entry point `climegreen`.
+- Tests actualizados a imports del paquete (`climegreen.core.*`).
+
+### Eliminado
+
+- `validaciones.txt` (borrador obsoleto de firmas duplicado).
+- Imports defensivos con `try/except ImportError` y comprobaciones `hasattr` en la capa UI.
+
 ### Previsto (roadmap)
 
 - Lógica de umbrales de alerta (amarillo/rojo) por calor, viento y lluvia.
