@@ -1,0 +1,58 @@
+# Entornos virtuales
+venv/
+.venv/
+env/
+.env
+
+# Cachés de Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Logs generados en ejecución
+logs/
+*.log
+
+# Distribución / empaquetado
+build/
+dist/
+*.egg-info/
+
+# IDEs y editores
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Secretos locales (por si se usa python-dotenv)
+*.env
+!.env.example
+# Copias de seguridad del almacenamiento
+*.bak
+
+# Metadatos de archivos descargados en Windows
+*:Zone.Identifier
+# Datos generados automáticamente
+data/processed/
+
+# Worktrees del harness (principio 16: artefactos de herramienta)
+worktrees/
+
+# Material de la semilla orquestadora (jamás viaja al remoto, principio 15)
+orquestador-seed/
+orquestador-seed*.md
+SEED.md
+fase-*.md
+fase-*/
+_dev/
+verify-mount-*.log
+
+# Documentación del harness (decisión del creador 2026-12-02: no versionar)
+docs/
+**/ARCHITECTURE.md
+*AGENTS.md
+.gitattributes
