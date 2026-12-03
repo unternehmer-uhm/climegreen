@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Estadísticas - ClimeGreen</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">Resiliencia urbana</p>
+      <h1>ClimeGreen</h1>
+    </div>
+    <nav>
+      <a href="{{ url_for('index') }}">Mediciones</a>
+      <a class="active" href="{{ url_for('statistics') }}">Estadísticas</a>
+    </nav>
+  </header>
+
+  <main class="stats-page">
+    <form method="get" class="filters">
+      <label>Período
+        <select name="period">
+          {% for value, label in period_labels.items() %}
+          <option value="{{ value }}" {{ 'selected' if period == value }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Zona
+        <select name="zone">
+          <option>Todas</option>
+          {% for item in zones %}
+          <option {{ 'selected' if zone == item }}>{{ item }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <a class="button secondary" href="{{ url_for('export_statistics', period=period, zone=zone) }}">Exportar CSV</a>
+    </form>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Período</th><th>Zona</th><th>Temperatura media °C</th>
+            <th>Humedad media %</th><th>Viento medio km/h</th>
+            <th>Lluvia media mm</th><th>Registros</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          <tr>
+            <td>{{ row.period }}</td>
+            <td>{{ row.zone }}</td>
+            <td>{{ '%.2f'|format(row.temperature) }}</td>
+            <td>{{ '%.2f'|format(row.humidity) }}</td>
+            <td>{{ '%.2f'|format(row.wind) }}</td>
+            <td>{{ '%.2f'|format(row.rain) }}</td>
+            <td>{{ row.count }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" class="empty">No hay datos suficientes para calcular estadísticas.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if total_pages > 1 %}
+    <nav class="pagination" aria-label="Paginación de estadísticas">
+      {% if page > 1 %}
+      <a class="button secondary" href="{{ url_for('statistics', period=period, zone=zone, page=page-1) }}">Anterior</a>
+      {% endif %}
+      <span>Página {{ page }} de {{ total_pages }} · {{ total_records }} filas</span>
+      {% if page < total_pages %}
+      <a class="button secondary" href="{{ url_for('statistics', period=period, zone=zone, page=page+1) }}">Siguiente</a>
+      {% endif %}
+    </nav>
+    {% endif %}
+  </main>
+  <script>
+    const filters = document.querySelectorAll('.stats-page select[name="period"], .stats-page select[name="zone"]');
+    filters.forEach((select) => {
+      select.addEventListener('change', () => select.form.submit());
+    });
+  </script>
+</body>
+</html>

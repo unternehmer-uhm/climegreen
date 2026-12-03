@@ -9,11 +9,12 @@ description = "Alertas climáticas tempranas para el Departamento de Resiliencia
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-dependencies = ["python-dotenv>=1.0.0", "requests>=2.32.0"]
+dependencies = ["python-dotenv>=1.0.0", "requests>=2.32.0", "Flask>=3.0.0"]
 
 [project.scripts]
 climegreen = "climegreen.cli:run_console"
 climegreen-gui = "climegreen.gui:launch_app"
+climegreen-web = "climegreen.web:run_web"
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0.0"]
