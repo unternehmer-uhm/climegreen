@@ -18,6 +18,7 @@ climegreen-web = "climegreen.web:run_web"
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0.0"]
+production = ["gunicorn>=23.0.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
