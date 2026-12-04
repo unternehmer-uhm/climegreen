@@ -4,7 +4,14 @@ from pathlib import Path
 
 VALID_ZONES = ["Centro", "Norte", "Sur", "Este", "Oeste"]
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = next(
+    (
+        parent
+        for parent in Path(__file__).resolve().parents
+        if (parent / "pyproject.toml").is_file()
+    ),
+    Path.cwd(),
+)
 DATA_DIR = ROOT / "data"
 RAW_DIR = DATA_DIR / "raw"
 PROCESSED_DIR = DATA_DIR / "processed"
