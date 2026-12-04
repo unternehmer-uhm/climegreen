@@ -1,0 +1,282 @@
+"""Public Flask interface for ClimeGreen."""
+
+from __future__ import annotations
+
+import csv
+import io
+from datetime import datetime
+from math import ceil
+from pathlib import Path
+
+from flask import Flask, Response, render_template, request
+
+from .alerts import evaluate_record
+from .config import JSON_PATH, VALID_ZONES
+from .stats import calculate_averages
+from .storage import add_record, load_data, save_data
+from .validations import (
+    validate_date,
+    validate_humidity,
+    validate_rain,
+    validate_temperature,
+    validate_wind,
+    validate_zone,
+)
+
+PACKAGE_DIR = Path(__file__).resolve().parent
+
+
+def create_app(json_path: str | Path = JSON_PATH) -> Flask:
+    app = Flask(
+        __name__,
+        template_folder=str(PACKAGE_DIR / "templates"),
+        static_folder=str(PACKAGE_DIR / "static"),
+    )
+    app.config["JSON_PATH"] = Path(json_path)
+
+    def normalize_date(value: object) -> str:
+        text = str(value).strip()
+        for date_format in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
+            try:
+                return datetime.strptime(text, date_format).strftime("%d/%m/%Y")
+            except ValueError:
+                continue
+        return text
+
+    def alert_severity(record: dict) -> str:
+        alerts = evaluate_record(record)
+        alert_text = " | ".join(alerts).upper()
+        if "ALERTA ROJA" in alert_text:
+            return "red"
+        if "ALERTA NARANJA" in alert_text:
+            return "orange"
+        if "ALERTA AMARILLA" in alert_text:
+            return "yellow"
+        return "normal"
+
+    def normalized_records() -> list[dict]:
+        records = load_data(app.config["JSON_PATH"])
+        normalized = []
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            item = {
+                "date": normalize_date(record.get("date", record.get("fecha", ""))),
+                "zone": str(record.get("zone", record.get("zona", ""))),
+                "temperature": record.get("temperature", record.get("temperatura", "")),
+                "humidity": record.get("humidity", record.get("humedad", "")),
+                "wind": record.get("wind", record.get("viento", "")),
+                "rain": record.get("rain", record.get("lluvia", "")),
+            }
+            try:
+                item["_date"] = datetime.strptime(item["date"], "%d/%m/%Y")
+            except ValueError:
+                item["_date"] = datetime.min
+            normalized.append(item)
+        return sorted(normalized, key=lambda item: item["_date"], reverse=True)
+
+    @app.route("/", methods=["GET", "POST"])
+    def index():
+        message = None
+        message_type = "success"
+        if request.method == "POST":
+            record = {
+                "date": normalize_date(request.form.get("date", "")),
+                "zone": request.form.get("zone", "").strip(),
+                "temperature": request.form.get("temperature", ""),
+                "humidity": request.form.get("humidity", ""),
+                "wind": request.form.get("wind", ""),
+                "rain": request.form.get("rain", ""),
+            }
+            try:
+                record["temperature"] = float(str(record["temperature"]).replace(",", "."))
+                record["humidity"] = float(str(record["humidity"]).replace(",", "."))
+                record["wind"] = float(str(record["wind"]).replace(",", "."))
+                record["rain"] = float(str(record["rain"]).replace(",", "."))
+            except ValueError:
+                record = {}
+
+            if not record:
+                message = "Todos los campos numéricos deben contener números."
+                message_type = "error"
+            else:
+                validations = (
+                    (validate_date(record["date"]), "La fecha no es válida."),
+                    (validate_zone(record["zone"], VALID_ZONES), "La zona no es válida."),
+                    (validate_temperature(record["temperature"]), "La temperatura está fuera de rango."),
+                    (validate_humidity(record["humidity"]), "La humedad está fuera de rango."),
+                    (validate_wind(record["wind"]), "El viento está fuera de rango."),
+                    (validate_rain(record["rain"]), "La lluvia no es válida."),
+                )
+                errors = [text for valid, text in validations if not valid]
+                if errors:
+                    message = " ".join(errors)
+                    message_type = "error"
+                else:
+                    data = load_data(app.config["JSON_PATH"])
+                    if add_record(data, record):
+                        save_data(app.config["JSON_PATH"], data)
+                        alerts = evaluate_record(record)
+                        message = "Registro guardado correctamente." if not alerts else "Registro guardado con alertas activadas: " + " | ".join(alerts)
+                        message_type = "warning" if alerts else "success"
+                    else:
+                        message = "Ya existe un registro para esa fecha y zona."
+                        message_type = "error"
+
+        zone_filter = request.args.get("zone", "Todas")
+        date_filter = normalize_date(request.args.get("date", "")) if request.args.get("date") else ""
+        alerts_only = request.args.get("alerts") == "1"
+
+        records = normalized_records()
+        if zone_filter != "Todas":
+            records = [record for record in records if record["zone"] == zone_filter]
+        if date_filter:
+            records = [record for record in records if record["date"] == date_filter]
+
+        for record in records:
+            record["alerts"] = evaluate_record(record)
+            record["severity"] = alert_severity(record)
+        if alerts_only:
+            records = [record for record in records if record["alerts"]]
+
+        try:
+            page = max(1, int(request.args.get("page", 1)))
+        except ValueError:
+            page = 1
+        page_size = 12
+        total_pages = max(1, ceil(len(records) / page_size))
+        page = min(page, total_pages)
+        start = (page - 1) * page_size
+        page_records = records[start:start + page_size]
+
+        return render_template(
+            "index.html",
+            records=page_records,
+            zones=VALID_ZONES,
+            zone_filter=zone_filter,
+            date_filter=date_filter,
+            alerts_only=alerts_only,
+            message=message,
+            message_type=message_type,
+            page=page,
+            total_pages=total_pages,
+            total_records=len(records),
+        )
+
+    @app.route("/estadisticas")
+    def statistics():
+        period = request.args.get("period", "daily")
+        zone = request.args.get("zone", "Todas")
+        if period not in ("daily", "weekly", "monthly", "yearly"):
+            period = "daily"
+        selected_zone = None if zone == "Todas" else zone
+        averages = calculate_averages(normalized_records(), period, selected_zone)
+
+        period_labels = {
+            "daily": "Diario",
+            "weekly": "Semanal",
+            "monthly": "Mensual",
+            "yearly": "Anual",
+        }
+        if period == "daily":
+            def format_period(value: str) -> str:
+                return datetime.strptime(value, "%Y-%m-%d").strftime("%d/%m/%Y")
+        elif period == "monthly":
+            def format_period(value: str) -> str:
+                return datetime.strptime(value, "%Y-%m").strftime("%m/%Y")
+        elif period == "yearly":
+            def format_period(value: str) -> str:
+                return value
+        else:
+            def format_period(value: str) -> str:
+                year_text, week_text = value.split("-W")
+                monday = datetime.strptime(f"{year_text}-W{week_text}-1", "%G-W%V-%u")
+                sunday = monday.fromtimestamp(monday.timestamp() + 6 * 86400)
+                return f"{monday.strftime('%d/%m/%Y')} - {sunday.strftime('%d/%m/%Y')}"
+
+        rows = [
+            {
+                "period": format_period(period_key),
+                "zone": zone,
+                **values,
+            }
+            for period_key, values in reversed(list(averages.items()))
+        ]
+        try:
+            page = max(1, int(request.args.get("page", 1)))
+        except ValueError:
+            page = 1
+        page_size = 12
+        total_pages = max(1, ceil(len(rows) / page_size))
+        page = min(page, total_pages)
+        start = (page - 1) * page_size
+        page_rows = rows[start:start + page_size]
+
+        return render_template(
+            "statistics.html",
+            rows=page_rows,
+            zones=VALID_ZONES,
+            zone=zone,
+            period=period,
+            period_labels=period_labels,
+            page=page,
+            total_pages=total_pages,
+            total_records=len(rows),
+        )
+
+    @app.route("/export/mediciones")
+    def export_measurements():
+        zone = request.args.get("zone", "Todas")
+        records = normalized_records()
+        if zone != "Todas":
+            records = [record for record in records if record["zone"] == zone]
+
+        output = io.StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(["Fecha", "Zona", "Temperatura (°C)", "Humedad (%)", "Viento (km/h)", "Lluvia (mm)"])
+        for record in records:
+            writer.writerow([
+                record["date"], record["zone"], record["temperature"],
+                record["humidity"], record["wind"], record["rain"],
+            ])
+        return Response(
+            "\ufeff" + output.getvalue(),
+            mimetype="text/csv",
+            headers={"Content-Disposition": "attachment; filename=mediciones.csv"},
+        )
+
+    @app.route("/export/estadisticas")
+    def export_statistics():
+        period = request.args.get("period", "daily")
+        zone = request.args.get("zone", "Todas")
+        if period not in ("daily", "weekly", "monthly", "yearly"):
+            period = "daily"
+        selected_zone = None if zone == "Todas" else zone
+        averages = calculate_averages(normalized_records(), period, selected_zone)
+
+        output = io.StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(["Período", "Zona", "Temperatura media (°C)", "Humedad media (%)", "Viento medio (km/h)", "Lluvia media (mm)", "Registros"])
+        for period_key, values in reversed(list(averages.items())):
+            writer.writerow([
+                period_key, zone, values["temperature"], values["humidity"],
+                values["wind"], values["rain"], values["count"],
+            ])
+        return Response(
+            "\ufeff" + output.getvalue(),
+            mimetype="text/csv",
+            headers={"Content-Disposition": "attachment; filename=estadisticas.csv"},
+        )
+
+    return app
+
+
+app = create_app()
+
+
+def run_web() -> None:
+    app.run(host="0.0.0.0", port=5000, debug=False)
+
+
+if __name__ == "__main__":
+    run_web()
