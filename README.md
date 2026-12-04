@@ -217,6 +217,22 @@ Si la aplicación se cierra inmediatamente o aparece un error relacionado con
 `tkinter`, comprueba la instalación de Tkinter antes de revisar el código de
 CLIMEGREEN.
 
+### Publicar la interfaz web en Render
+
+El archivo `render.yaml` configura la aplicación Flask para ejecutarse con
+Gunicorn en Render. Para publicarla sin ejecutar comandos en tu ordenador:
+
+1. Sube el repositorio a GitHub.
+2. En Render, crea un **Blueprint** y conecta el repositorio y la rama que
+   contiene `render.yaml`.
+3. Confirma la creación del servicio web. Render instalará las dependencias y
+   ejecutará la aplicación; comparte la URL pública que te asigne.
+
+La aplicación permite que cualquier visitante envíe mediciones desde el
+formulario. El plan gratuito de Render usa almacenamiento efímero: los cambios
+en el archivo JSON pueden perderse al reiniciar o volver a desplegar el
+servicio. No lo uses para datos que deban conservarse.
+
 ---
 
 ## Uso de la aplicación
