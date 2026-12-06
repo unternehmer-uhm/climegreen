@@ -217,6 +217,46 @@ Si la aplicación se cierra inmediatamente o aparece un error relacionado con
 `tkinter`, comprueba la instalación de Tkinter antes de revisar el código de
 CLIMEGREEN.
 
+### Publicar la interfaz web en Appwrite
+
+La interfaz web se despliega como una **Function** de Appwrite con runtime
+Python. Appwrite Sites no admite aplicaciones Python, así que el módulo
+`src/climegreen/appwrite.py` actúa de punto de entrada: traduce cada petición
+HTTP que recibe la Function a una petición WSGI y la pasa a la app Flask de
+`web.py`, sin modificarla.
+
+La configuración vive en `appwrite.json`, que usa la CLI de Appwrite:
+
+```bash
+appwrite push functions
+```
+
+También puede crearse a mano en la consola con estos valores:
+
+| Ajuste | Valor |
+|---|---|
+| Runtime | `python-3.12` |
+| Punto de entrada | `src/climegreen/appwrite.py` |
+| Comando de compilación | `pip install -r requirements.txt appwrite && python scripts/convert_dataset.py` |
+| Permisos de ejecución | `Any` |
+| Scopes | `tables.read`, `rows.read`, `rows.write` |
+| Variables | `CLIMEGREEN_DATABASE_ID`, `CLIMEGREEN_TABLE_ID` |
+
+El comando de compilación genera `data/processed/datos.json` a partir del CSV,
+porque ese archivo no se versiona. Hay que añadir un dominio a la Function para
+que sea accesible desde el navegador.
+
+**Guardado de mediciones en Appwrite.** El sistema de archivos de una Function
+es de solo lectura, así que ahí las mediciones se guardan en una tabla de
+Appwrite (TablesDB) en vez del archivo JSON. El módulo
+`src/climegreen/appwrite_storage.py` ofrece las mismas tres funciones que
+`web.py` usa de `storage.py` (`load_data`, `add_record`, `save_data`) y
+`appwrite.py` las instala en su lugar cuando la Function tiene definidas las
+variables `CLIMEGREEN_DATABASE_ID` y `CLIMEGREEN_TABLE_ID`. `storage.py` y
+`web.py` no cambian: en local, sin esas variables, la app sigue usando el JSON.
+La primera vez que se consulta la tabla vacía se carga el dataset generado en
+la compilación.
+
 ### Publicar la interfaz web en Render
 
 El archivo `render.yaml` configura la aplicación Flask para ejecutarse con

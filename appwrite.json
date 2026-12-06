@@ -1,0 +1,19 @@
+{
+  "projectId": "6ae4f6ce001151630af1",
+  "functions": [
+    {
+      "functionId": "climegreen-web",
+      "name": "ClimeGreen Web",
+      "runtime": "python-3.12",
+      "execute": ["any"],
+      "entrypoint": "src/climegreen/appwrite.py",
+      "commands": "pip install -r requirements.txt appwrite && python scripts/convert_dataset.py",
+      "timeout": 30,
+      "scopes": ["tables.read", "rows.read", "rows.write"],
+      "vars": [
+        { "key": "CLIMEGREEN_DATABASE_ID", "value": "climegreen" },
+        { "key": "CLIMEGREEN_TABLE_ID", "value": "mediciones" }
+      ]
+    }
+  ]
+}
