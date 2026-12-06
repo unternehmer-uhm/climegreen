@@ -63,8 +63,22 @@ def handle(application: Flask, req: Any) -> tuple[int, dict[str, str], bytes]:
     return status_code, response_headers, payload
 
 
+try:
+    from aiohttp.web import Response as NativeResponse
+except ImportError:  # Outside the Appwrite runtime aiohttp is not installed
+    NativeResponse = None
+
+
+def to_response(context: Any, status: int, headers: dict[str, str], body: bytes):
+    """Build the function response, keeping the status and headers of the Flask reply."""
+    if NativeResponse is None:
+        return context.res.binary(body, status, headers)
+    response_headers = {name: value for name, value in headers.items() if name.lower() != "content-length"}
+    return NativeResponse(body=body, status=status, headers=response_headers)
+
+
 def main(context: Any):
     """Entry point executed by the Appwrite Function runtime."""
     status, headers, body = handle(app, context.req)
     context.log(f"{context.req.method} {context.req.path} -> {status} ({len(body)} bytes)")
-    return context.res.binary(body, status, headers)
+    return to_response(context, status, headers, body)
