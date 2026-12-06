@@ -19,14 +19,47 @@
   </header>
 
   <main class="stats-page">
+    {# Tarjetas de medias. Sin cambios en el backend, el servidor solo pasa
+       las filas de la página actual (medias por período con su recuento);
+       las medias de las tarjetas son la media ponderada por recuento de
+       esas filas, etiquetada como tal. No se inventa un global. #}
+    {% set s = namespace(n=0, temp=0.0, hum=0.0, wind=0.0, rain=0.0) %}
+    {% for row in rows %}
+      {% set s.n = s.n + row.count %}
+      {% set s.temp = s.temp + (row.temperature * row.count) %}
+      {% set s.hum = s.hum + (row.humidity * row.count) %}
+      {% set s.wind = s.wind + (row.wind * row.count) %}
+      {% set s.rain = s.rain + (row.rain * row.count) %}
+    {% endfor %}
+    <section class="stat-cards" aria-label="Medias">
+      <article class="stat-card">
+        <h3>Temperatura media</h3>
+        <p class="stat-value">{% if s.n %}{{ '%.2f' | format(s.temp / s.n) }} °C{% else %}—{% endif %}</p>
+        <p class="stat-note">Media ponderada · {{ s.n }} registros</p>
+      </article>
+      <article class="stat-card">
+        <h3>Humedad media</h3>
+        <p class="stat-value">{% if s.n %}{{ '%.2f' | format(s.hum / s.n) }} %{% else %}—{% endif %}</p>
+        <p class="stat-note">Media ponderada · {{ s.n }} registros</p>
+      </article>
+      <article class="stat-card">
+        <h3>Viento medio</h3>
+        <p class="stat-value">{% if s.n %}{{ '%.2f' | format(s.wind / s.n) }} km/h{% else %}—{% endif %}</p>
+        <p class="stat-note">Media ponderada · {{ s.n }} registros</p>
+      </article>
+      <article class="stat-card">
+        <h3>Lluvia media</h3>
+        <p class="stat-value">{% if s.n %}{{ '%.2f' | format(s.rain / s.n) }} mm{% else %}—{% endif %}</p>
+        <p class="stat-note">Media ponderada · {{ s.n }} registros</p>
+      </article>
+    </section>
+
     <form method="get" class="filters">
-      <label>Período
-        <select name="period">
-          {% for value, label in period_labels.items() %}
-          <option value="{{ value }}" {{ 'selected' if period == value }}>{{ label }}</option>
-          {% endfor %}
-        </select>
-      </label>
+      <div class="segmented" role="group" aria-label="Período">
+        {% for value, label in period_labels.items() %}
+        <label><input type="radio" name="period" value="{{ value }}" {{ 'checked' if period == value }}><span>{{ label }}</span></label>
+        {% endfor %}
+      </div>
       <label>Zona
         <select name="zone">
           <option>Todas</option>
@@ -50,13 +83,13 @@
         <tbody>
           {% for row in rows %}
           <tr>
-            <td>{{ row.period }}</td>
-            <td>{{ row.zone }}</td>
-            <td>{{ '%.2f'|format(row.temperature) }}</td>
-            <td>{{ '%.2f'|format(row.humidity) }}</td>
-            <td>{{ '%.2f'|format(row.wind) }}</td>
-            <td>{{ '%.2f'|format(row.rain) }}</td>
-            <td>{{ row.count }}</td>
+            <td class="mono" data-label="Período">{{ row.period }}</td>
+            <td data-label="Zona">{{ row.zone }}</td>
+            <td class="num" data-label="Temperatura media °C">{{ '%.2f'|format(row.temperature) }}</td>
+            <td class="num" data-label="Humedad media %">{{ '%.2f'|format(row.humidity) }}</td>
+            <td class="num" data-label="Viento medio km/h">{{ '%.2f'|format(row.wind) }}</td>
+            <td class="num" data-label="Lluvia media mm">{{ '%.2f'|format(row.rain) }}</td>
+            <td class="num" data-label="Registros">{{ row.count }}</td>
           </tr>
           {% else %}
           <tr><td colspan="7" class="empty">No hay datos suficientes para calcular estadísticas.</td></tr>
@@ -77,10 +110,14 @@
     {% endif %}
   </main>
   <script>
-    const filters = document.querySelectorAll('.stats-page select[name="period"], .stats-page select[name="zone"]');
-    filters.forEach((select) => {
-      select.addEventListener('change', () => select.form.submit());
+    const periodInputs = document.querySelectorAll('.stats-page input[name="period"]');
+    periodInputs.forEach((input) => {
+      input.addEventListener('change', () => input.form.submit());
     });
+    const zoneSelect = document.querySelector('.stats-page select[name="zone"]');
+    if (zoneSelect) {
+      zoneSelect.addEventListener('change', () => zoneSelect.form.submit());
+    }
   </script>
 </body>
 </html>

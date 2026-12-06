@@ -54,6 +54,39 @@
     </aside>
 
     <section class="records-panel">
+      {# Tira de resumen. Sin cambios en el backend, el servidor solo pasa
+         la página actual (12 registros) y total_records; por eso la media
+         y el recuento de alertas se calculan y se etiquetan como
+         "en esta página", no como valores globales. #}
+      {% set ns = namespace(alerts=0, temp_sum=0.0, temp_n=0) %}
+      {% for record in records %}
+        {% if record.alerts %}{% set ns.alerts = ns.alerts + 1 %}{% endif %}
+        {% set ns.temp_sum = ns.temp_sum + (record.temperature | float) %}
+        {% set ns.temp_n = ns.temp_n + 1 %}
+      {% endfor %}
+      <section class="summary-strip" aria-label="Resumen">
+        <article class="summary-card">
+          <p class="summary-label">Registros</p>
+          <p class="summary-value">{{ total_records }}</p>
+          <p class="summary-note">Filtrados · {{ zones | length }} zonas</p>
+        </article>
+        <article class="summary-card">
+          <p class="summary-label">Zonas</p>
+          <p class="summary-value">{{ zones | length }}</p>
+          <p class="summary-note">Centro, Norte, Sur, Este, Oeste</p>
+        </article>
+        <article class="summary-card">
+          <p class="summary-label">Con alertas</p>
+          <p class="summary-value">{{ ns.alerts }}</p>
+          <p class="summary-note">En esta página</p>
+        </article>
+        <article class="summary-card">
+          <p class="summary-label">Temp. media</p>
+          <p class="summary-value">{% if ns.temp_n %}{{ '%.2f' | format(ns.temp_sum / ns.temp_n) }} °C{% else %}—{% endif %}</p>
+          <p class="summary-note">En esta página</p>
+        </article>
+      </section>
+
       <form method="get" class="filters">
         <label>Zona
           <select name="zone">
@@ -84,14 +117,14 @@
           </thead>
           <tbody>
             {% for record in records %}
-            <tr class="{{ record.severity }}">
-              <td>{{ record.date }}</td>
-              <td>{{ record.zone }}</td>
-              <td>{{ record.temperature }}</td>
-              <td>{{ record.humidity }}</td>
-              <td>{{ record.wind }}</td>
-              <td>{{ record.rain }}</td>
-              <td>{{ ' | '.join(record.alerts) if record.alerts else 'Normal' }}</td>
+            <tr>
+              <td class="mono" data-label="Fecha">{{ record.date }}</td>
+              <td data-label="Zona">{{ record.zone }}</td>
+              <td class="num" data-label="Temperatura">{{ record.temperature }}</td>
+              <td class="num" data-label="Humedad">{{ record.humidity }}</td>
+              <td class="num" data-label="Viento">{{ record.wind }}</td>
+              <td class="num" data-label="Lluvia">{{ record.rain }}</td>
+              <td data-label="Estado"><span class="pill pill-{{ record.severity }}">{{ ' | '.join(record.alerts) if record.alerts else 'Normal' }}</span></td>
             </tr>
             {% else %}
             <tr><td colspan="7" class="empty">No hay registros para los filtros seleccionados.</td></tr>
