@@ -8,7 +8,13 @@ from typing import Any
 
 from flask import Flask
 
-from .web import app
+from . import web
+from .appwrite_storage import install
+
+# In Appwrite the JSON file is read-only, so records are kept in a table instead.
+install(web)
+
+app = web.app
 
 
 def build_environ(req: Any) -> dict[str, Any]:

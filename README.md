@@ -239,15 +239,23 @@ También puede crearse a mano en la consola con estos valores:
 | Punto de entrada | `src/climegreen/appwrite.py` |
 | Comando de compilación | `pip install -r requirements.txt && python scripts/convert_dataset.py` |
 | Permisos de ejecución | `Any` |
+| Scopes | `tables.read`, `rows.read`, `rows.write` |
+| Variables | `CLIMEGREEN_DATABASE_ID`, `CLIMEGREEN_TABLE_ID` |
 
 El comando de compilación genera `data/processed/datos.json` a partir del CSV,
 porque ese archivo no se versiona. Hay que añadir un dominio a la Function para
 que sea accesible desde el navegador.
 
-La aplicación permite que cualquier visitante envíe mediciones desde el
-formulario. El sistema de archivos de una Function es efímero: los cambios en
-el archivo JSON pueden perderse entre ejecuciones. No lo uses para datos que
-deban conservarse.
+**Guardado de mediciones en Appwrite.** El sistema de archivos de una Function
+es de solo lectura, así que ahí las mediciones se guardan en una tabla de
+Appwrite (TablesDB) en vez del archivo JSON. El módulo
+`src/climegreen/appwrite_storage.py` ofrece las mismas tres funciones que
+`web.py` usa de `storage.py` (`load_data`, `add_record`, `save_data`) y
+`appwrite.py` las instala en su lugar cuando la Function tiene definidas las
+variables `CLIMEGREEN_DATABASE_ID` y `CLIMEGREEN_TABLE_ID`. `storage.py` y
+`web.py` no cambian: en local, sin esas variables, la app sigue usando el JSON.
+La primera vez que se consulta la tabla vacía se carga el dataset generado en
+la compilación.
 
 ### Publicar la interfaz web en Render
 
