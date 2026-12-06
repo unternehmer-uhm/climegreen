@@ -31,7 +31,7 @@ def row_id(record: Record) -> str:
 
 def to_record(row: dict[str, Any]) -> Record:
     """Turn a table row into the record shape used by the web interface."""
-    data = row["data"]
+    data = row.get("data", row)
     record = {"date": data["date"], "zone": data["zone"]}
     for name in MEASUREMENTS:
         record[name] = float(data[name])
@@ -73,7 +73,7 @@ class TableStorage:
             self._tables.upsert_rows(
                 database_id=self._database_id,
                 table_id=self._table_id,
-                rows=[{"$id": row_id(record), "data": record} for record in chunk],
+                rows=[{"$id": row_id(record), **record} for record in chunk],
             )
 
     def _seed(self, json_path: str | Path | None) -> list[Record]:

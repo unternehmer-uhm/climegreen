@@ -30,11 +30,13 @@ class FakeTables:
                 r'\{"method":"equal","attribute":"(\w+)","values":\["(.*)"\]\}', query
             )
             if match:
-                rows = [(row_id, row) for row_id, row in rows if row["data"][match[1]] == match[2]]
+                rows = [(row_id, row) for row_id, row in rows if row[match[1]] == match[2]]
         return SimpleNamespace(rows=[row for _, row in rows], total=len(rows))
 
     def upsert_rows(self, database_id, table_id, rows):
         self.upsert_sizes.append(len(rows))
+        # TablesDB only accepts flat rows: the columns go next to $id.
+        assert all("date" in row and "data" not in row for row in rows)
         for row in rows:
             self.rows[row["$id"]] = row
 
@@ -42,6 +44,11 @@ class FakeTables:
 @pytest.fixture
 def tables():
     return FakeTables()
+
+
+def stored(tables, record):
+    """Columns of a stored row, without the row ID."""
+    return {name: value for name, value in tables.rows[row_id(record)].items() if name != "$id"}
 
 
 def make_storage(tables):
@@ -76,17 +83,17 @@ def test_load_data_reads_table_and_ignores_missing_file(tables, tmp_path):
 def test_add_and_save_store_new_record(tables):
     storage = make_storage(tables)
     data = [SEED[0]]
-    tables.upsert_rows(None, None, [{"$id": row_id(SEED[0]), "data": SEED[0]}])
+    tables.upsert_rows(None, None, [{"$id": row_id(SEED[0]), **SEED[0]}])
 
     assert storage.add_record(data, NEW) is True
     storage.save_data(None, data + [NEW])
 
-    assert tables.rows[row_id(NEW)]["data"] == NEW
+    assert stored(tables, NEW) == NEW
 
 
 def test_add_record_rejects_existing_date_and_zone(tables):
     storage = make_storage(tables)
-    tables.upsert_rows(None, None, [{"$id": row_id(SEED[0]), "data": SEED[0]}])
+    tables.upsert_rows(None, None, [{"$id": row_id(SEED[0]), **SEED[0]}])
 
     assert storage.add_record([], SEED[0]) is False
     storage.save_data(None, [])
@@ -152,7 +159,7 @@ def test_form_post_is_saved_in_the_table(tables, json_storage_web, tmp_path):
     assert status == 200
     assert "Registro guardado correctamente".encode("utf-8") in body
     assert row_id(NEW) in tables.rows
-    assert tables.rows[row_id(SEED[0])]["data"] == SEED[0]
+    assert stored(tables, SEED[0]) == SEED[0]
 
 
 def test_table_storage_needs_the_appwrite_environment(monkeypatch):
