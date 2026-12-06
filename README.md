@@ -237,7 +237,7 @@ También puede crearse a mano en la consola con estos valores:
 |---|---|
 | Runtime | `python-3.12` |
 | Punto de entrada | `src/climegreen/appwrite.py` |
-| Comando de compilación | `pip install -r requirements.txt && python scripts/convert_dataset.py` |
+| Comando de compilación | `pip install -r requirements.txt appwrite && python scripts/convert_dataset.py` |
 | Permisos de ejecución | `Any` |
 | Scopes | `tables.read`, `rows.read`, `rows.write` |
 | Variables | `CLIMEGREEN_DATABASE_ID`, `CLIMEGREEN_TABLE_ID` |

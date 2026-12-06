@@ -9,7 +9,7 @@ from typing import Any
 from flask import Flask
 
 from . import web
-from .appwrite_storage import install
+from .appwrite_storage import install, set_request_key
 
 # In Appwrite the JSON file is read-only, so records are kept in a table instead.
 install(web)
@@ -85,6 +85,8 @@ def to_response(context: Any, status: int, headers: dict[str, str], body: bytes)
 
 def main(context: Any):
     """Entry point executed by the Appwrite Function runtime."""
-    status, headers, body = handle(app, context.req)
+    headers = dict(context.req.headers or {})
+    set_request_key(headers.get("x-appwrite-key"))
+    status, response_headers, body = handle(app, context.req)
     context.log(f"{context.req.method} {context.req.path} -> {status} ({len(body)} bytes)")
-    return to_response(context, status, headers, body)
+    return to_response(context, status, response_headers, body)

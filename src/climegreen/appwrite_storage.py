@@ -116,13 +116,17 @@ class TableStorage:
             self._pending = None
 
 
-def table_storage() -> TableStorage | None:
-    """Build the table storage from the Function environment, or ``None`` locally."""
-    database_id = os.environ.get("CLIMEGREEN_DATABASE_ID")
-    table_id = os.environ.get("CLIMEGREEN_TABLE_ID")
-    if not database_id or not table_id:
-        return None
+_request_key: str | None = None
 
+
+def set_request_key(key: str | None) -> None:
+    """Remember the ephemeral API key Appwrite sends with each request."""
+    global _request_key
+    _request_key = key or _request_key
+
+
+def _tables_factory() -> Any:
+    """Create the TablesDB service with the Function's own credentials."""
     from appwrite.client import Client
     from appwrite.services.tables_db import TablesDB
 
@@ -130,9 +134,32 @@ def table_storage() -> TableStorage | None:
         Client()
         .set_endpoint(os.environ["APPWRITE_FUNCTION_API_ENDPOINT"])
         .set_project(os.environ["APPWRITE_FUNCTION_PROJECT_ID"])
-        .set_key(os.environ["APPWRITE_FUNCTION_API_KEY"])
+        .set_key(os.environ.get("APPWRITE_FUNCTION_KEY") or _request_key or "")
     )
-    return TableStorage(TablesDB(client), database_id, table_id)
+    return TablesDB(client)
+
+
+class LazyTables:
+    """Service proxy that builds a fresh client on every call.
+
+    The ephemeral API key changes with each execution, so the client must not
+    be reused between requests.
+    """
+
+    def __init__(self, factory: Any) -> None:
+        self._factory = factory
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._factory(), name)
+
+
+def table_storage() -> TableStorage | None:
+    """Build the table storage from the Function environment, or ``None`` locally."""
+    database_id = os.environ.get("CLIMEGREEN_DATABASE_ID")
+    table_id = os.environ.get("CLIMEGREEN_TABLE_ID")
+    if not database_id or not table_id:
+        return None
+    return TableStorage(LazyTables(_tables_factory), database_id, table_id)
 
 
 def install(web_module: Any, storage: TableStorage | None = None) -> TableStorage | None:

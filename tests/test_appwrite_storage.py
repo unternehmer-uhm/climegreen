@@ -160,3 +160,35 @@ def test_table_storage_needs_the_appwrite_environment(monkeypatch):
     monkeypatch.delenv("CLIMEGREEN_TABLE_ID", raising=False)
 
     assert appwrite_storage.table_storage() is None
+
+
+def test_table_storage_is_built_when_database_and_table_are_set(monkeypatch):
+    monkeypatch.setenv("CLIMEGREEN_DATABASE_ID", "climegreen")
+    monkeypatch.setenv("CLIMEGREEN_TABLE_ID", "mediciones")
+
+    storage = appwrite_storage.table_storage()
+
+    assert isinstance(storage, TableStorage)
+    assert (storage._database_id, storage._table_id) == ("climegreen", "mediciones")
+
+
+def test_lazy_tables_builds_a_fresh_client_on_every_call():
+    built = []
+
+    class Service:
+        def list_rows(self):
+            return "ok"
+
+    proxy = appwrite_storage.LazyTables(lambda: built.append(1) or Service())
+
+    assert proxy.list_rows() == "ok"
+    assert proxy.list_rows() == "ok"
+    assert len(built) == 2
+
+
+def test_request_key_is_remembered():
+    appwrite_storage.set_request_key("first")
+    assert appwrite_storage._request_key == "first"
+
+    appwrite_storage.set_request_key(None)
+    assert appwrite_storage._request_key == "first"

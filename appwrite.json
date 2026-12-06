@@ -7,7 +7,7 @@
       "runtime": "python-3.12",
       "execute": ["any"],
       "entrypoint": "src/climegreen/appwrite.py",
-      "commands": "pip install -r requirements.txt && python scripts/convert_dataset.py",
+      "commands": "pip install -r requirements.txt appwrite && python scripts/convert_dataset.py",
       "timeout": 30,
       "scopes": ["tables.read", "rows.read", "rows.write"],
       "vars": [
