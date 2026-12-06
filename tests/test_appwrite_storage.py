@@ -73,6 +73,21 @@ def test_load_data_seeds_empty_table_from_json(tables, tmp_path):
     assert len(tables.rows) == 2
 
 
+def test_load_data_reads_rows_returned_as_sdk_models(tables):
+    storage = make_storage(tables)
+    tables.rows[row_id(SEED[0])] = {"$id": row_id(SEED[0]), "data": SEED[0]}
+
+    class Row:
+        def to_dict(self):
+            return tables.rows[row_id(SEED[0])]
+
+    class ModelTables:
+        def list_rows(self, database_id, table_id, queries=None):
+            return SimpleNamespace(rows=[Row()], total=1)
+
+    assert TableStorage(ModelTables(), "climegreen", "mediciones").load_data() == [SEED[0]]
+
+
 def test_load_data_reads_table_and_ignores_missing_file(tables, tmp_path):
     storage = make_storage(tables)
     storage.load_data(seed_file(tmp_path))

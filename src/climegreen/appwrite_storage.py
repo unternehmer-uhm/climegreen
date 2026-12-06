@@ -31,6 +31,8 @@ def row_id(record: Record) -> str:
 
 def to_record(row: dict[str, Any]) -> Record:
     """Turn a table row into the record shape used by the web interface."""
+    if hasattr(row, "to_dict"):  # The SDK returns rows as models
+        row = row.to_dict()
     data = row.get("data", row)
     record = {"date": data["date"], "zone": data["zone"]}
     for name in MEASUREMENTS:
