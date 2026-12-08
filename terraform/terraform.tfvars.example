@@ -1,0 +1,5 @@
+aws_region           = "eu-west-1"
+domain_name          = "climegreen.luxsovereign.tech"
+enable_custom_domain = false
+# On Windows the Python launcher is usually "py" or "python":
+# python_command = "py"
