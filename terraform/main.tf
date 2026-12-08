@@ -115,36 +115,38 @@ resource "aws_lambda_function" "web" {
 
   environment {
     variables = {
-      CLIMEGREEN_TABLE_NAME = aws_dynamodb_table.mediciones.name
+      CLIMEGREEN_TABLE_NAME    = aws_dynamodb_table.mediciones.name
+      CLIMEGREEN_ORIGIN_SECRET = random_password.origin_secret.result
     }
   }
 
   depends_on = [aws_cloudwatch_log_group.lambda]
 }
 
-# Only CloudFront may invoke the function URL (IAM auth + origin access
-# control), so the raw Lambda URL is not a public back door.
-resource "aws_lambda_function_url" "web" {
-  function_name      = aws_lambda_function.web.function_name
-  authorization_type = "AWS_IAM"
+# The function URL is public because CloudFront OAC + IAM auth breaks the
+# HTML form POST: AWS requires the client to send the body's SHA-256 in the
+# x-amz-content-sha256 header, which a normal form cannot do. Instead,
+# CloudFront injects a secret header that only it knows and the handler
+# rejects any request without it, so the raw Lambda URL is not a back door.
+resource "random_password" "origin_secret" {
+  length  = 48
+  special = false
 }
 
-resource "aws_lambda_permission" "cloudfront" {
-  statement_id           = "AllowCloudFrontInvoke"
+resource "aws_lambda_function_url" "web" {
+  function_name      = aws_lambda_function.web.function_name
+  authorization_type = "NONE"
+}
+
+resource "aws_lambda_permission" "public_function_url" {
+  statement_id           = "AllowPublicFunctionUrl"
   action                 = "lambda:InvokeFunctionUrl"
   function_name          = aws_lambda_function.web.function_name
-  principal              = "cloudfront.amazonaws.com"
-  source_arn             = aws_cloudfront_distribution.web.arn
-  function_url_auth_type = "AWS_IAM"
+  principal              = "*"
+  function_url_auth_type = "NONE"
 }
 
 # --------------------------------------------------------------- CloudFront
-resource "aws_cloudfront_origin_access_control" "lambda" {
-  name                              = "${local.function_name}-oac"
-  origin_access_control_origin_type = "lambda"
-  signing_behavior                  = "always"
-  signing_protocol                  = "sigv4"
-}
 
 resource "aws_acm_certificate" "web" {
   provider          = aws.us_east_1
@@ -170,9 +172,14 @@ resource "aws_cloudfront_distribution" "web" {
   aliases         = var.enable_custom_domain ? [var.domain_name] : []
 
   origin {
-    domain_name              = replace(replace(aws_lambda_function_url.web.function_url, "https://", ""), "/", "")
-    origin_id                = "lambda"
-    origin_access_control_id = aws_cloudfront_origin_access_control.lambda.id
+    domain_name = replace(replace(aws_lambda_function_url.web.function_url, "https://", ""), "/", "")
+    origin_id   = "lambda"
+
+    # Overwrites any visitor-supplied value; only CloudFront knows the secret.
+    custom_header {
+      name  = "X-ClimeGreen-Origin"
+      value = random_password.origin_secret.result
+    }
 
     custom_origin_config {
       http_port              = 80

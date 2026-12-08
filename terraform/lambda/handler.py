@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import csv
+import hmac
 import io
 import os
 import sys
@@ -168,6 +169,17 @@ def _wsgi_environ(event: dict[str, Any]) -> dict[str, Any]:
 
 
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    # Only CloudFront knows the secret header; direct hits on the raw
+    # Lambda function URL are rejected without running the app.
+    secret = os.environ.get("CLIMEGREEN_ORIGIN_SECRET", "")
+    headers = {str(k).lower(): str(v) for k, v in (event.get("headers") or {}).items()}
+    if not secret or not hmac.compare_digest(headers.get("x-climegreen-origin", ""), secret):
+        return {
+            "statusCode": 403,
+            "headers": {"Content-Type": "text/plain; charset=utf-8"},
+            "body": "Forbidden",
+            "isBase64Encoded": False,
+        }
     status: dict[str, Any] = {}
     chunks: list[bytes] = []
 

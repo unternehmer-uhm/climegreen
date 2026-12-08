@@ -9,9 +9,12 @@ el almacenamiento JSON/AppWrite por DynamoDB con el mismo contrato
 
 Piezas y límites siempre gratis: Lambda (1M peticiones/mes), DynamoDB
 (25 GB, 25 RCU/WCU; aquí se provisionan 5/5), CloudFront (1 TB y 10M
-peticiones/mes), ACM y CloudWatch dentro de sus límites. Sin API Gateway:
-CloudFront invoca la URL de función de Lambda firmando con OAC, y la URL
-directa de Lambda no es pública.
+peticiones/mes), ACM y CloudWatch dentro de sus límites. Sin API Gateway
+y sin OAC: con OAC el POST del formulario fallaría, porque AWS exige la
+cabecera `x-amz-content-sha256` con la huella del cuerpo y un formulario
+HTML no puede enviarla. En su lugar, CloudFront inyecta una cabecera
+secreta que solo él conoce y el handler rechaza cualquier petición sin
+ella, así que la URL directa de Lambda no sirve como puerta trasera.
 
 ## Requisitos
 
