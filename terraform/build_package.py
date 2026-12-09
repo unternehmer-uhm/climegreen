@@ -8,6 +8,7 @@ Run by Terraform, or manually: ``python build_package.py``.
 
 from __future__ import annotations
 
+import importlib.util
 import shutil
 import subprocess
 import sys
@@ -33,8 +34,9 @@ def main() -> None:
         ROOT / "data" / "raw" / "datos_meteorologicos_prueba.csv",
         PACKAGE_DIR / "seed.csv",
     )
-    subprocess.run(
-        [
+    requirements = str(TERRAFORM_DIR / "lambda" / "requirements.txt")
+    if importlib.util.find_spec("pip") is not None:
+        command = [
             sys.executable,
             "-m",
             "pip",
@@ -50,10 +52,27 @@ def main() -> None:
             "cp",
             "--only-binary=:all:",
             "-r",
-            str(TERRAFORM_DIR / "lambda" / "requirements.txt"),
-        ],
-        check=True,
-    )
+            requirements,
+        ]
+    elif shutil.which("uv"):
+        # uv-managed environments have no pip; uv installs the package.
+        command = [
+            "uv",
+            "pip",
+            "install",
+            "--quiet",
+            "--target",
+            str(PACKAGE_DIR),
+            "--python-platform",
+            "aarch64-manylinux2014",
+            "--python-version",
+            "3.13",
+            "-r",
+            requirements,
+        ]
+    else:
+        raise SystemExit("Se necesita pip o uv para empaquetar Flask")
+    subprocess.run(command, check=True)
     print(f"Lambda package built at {PACKAGE_DIR}")
 
 

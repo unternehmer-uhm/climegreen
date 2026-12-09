@@ -19,8 +19,9 @@ ella, así que la URL directa de Lambda no sirve como puerta trasera.
 ## Requisitos
 
 - Terraform >= 1.5
-- Python 3.11+ con pip (para empaquetar Flask; en Windows ajusta
-  `python_command` en `terraform.tfvars`, suele ser `py` o `python`)
+- Python 3.11+ con pip, o uv (para empaquetar Flask; ajusta
+  `python_command` en `terraform.tfvars`: `py` o `python` en Windows,
+  o `uv run python` si solo tienes uv, tras `uv sync` en la raíz)
 - Credenciales AWS configuradas en local (`aws configure` o variables de
   entorno). Nunca en el repo.
 
