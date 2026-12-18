@@ -18,3 +18,4 @@ PROCESSED_DIR = DATA_DIR / "processed"
 
 CSV_PATH = RAW_DIR / "datos_meteorologicos_prueba.csv"
 JSON_PATH = PROCESSED_DIR / "datos.json"
+LOG_PATH = ROOT / "logs" / "climegreen.log"

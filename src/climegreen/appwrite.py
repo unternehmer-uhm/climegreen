@@ -10,6 +10,7 @@ from flask import Flask
 
 from . import web
 from .appwrite_storage import install, set_request_key
+from .logging_config import configure_logging
 
 # In Appwrite the JSON file is read-only, so records are kept in a table instead.
 install(web)
@@ -85,6 +86,7 @@ def to_response(context: Any, status: int, headers: dict[str, str], body: bytes)
 
 def main(context: Any):
     """Entry point executed by the Appwrite Function runtime."""
+    configure_logging()
     headers = dict(context.req.headers or {})
     set_request_key(headers.get("x-appwrite-key"))
     status, response_headers, body = handle(app, context.req)

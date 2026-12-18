@@ -16,6 +16,7 @@ if str(SRC_DIR) not in sys.path:
 
 from climegreen.alerts import evaluate_record, format_alert_block
 from climegreen.config import JSON_PATH, VALID_ZONES
+from climegreen.logging_config import configure_logging
 from climegreen.stats import calculate_averages
 from climegreen.storage import add_record, filter_by_zone, load_data, save_data
 from climegreen.validations import (
@@ -652,6 +653,7 @@ class ClimeGreenApp:
 
 def launch_app(json_path: str | Path = JSON_PATH) -> None:
     """Start the Tkinter event loop."""
+    configure_logging()
     root = tk.Tk()
     root.report_callback_exception = _report_callback_exception
     app = ClimeGreenApp(root, json_path)
