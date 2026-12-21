@@ -6,6 +6,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Cambiado
 
+- Definition of Done sustituida por los siete criterios acumulativos aprobados por el equipo (integración en `main` con PR revisado por otra persona, ejecución local según README, test o prueba manual con input inválido, sin regresión, commits descriptivos, documentación actualizada y demostrable en la Sprint Review), actualizada en `CONTRIBUTING.md`, `README.md`, el tablero y las issues del Proyecto II.
 - Reorganización del repositorio al patrón *src-layout* recomendado por la
   PyPA.
 - `validaciones.py` trasladado a `src/climegreen/validaciones.py` y
