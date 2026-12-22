@@ -12,10 +12,13 @@ from pathlib import Path
 from flask import Flask, Response, render_template, request
 
 from .alerts import evaluate_record
+from .api_client import ApiConfigurationError, ApiError
 from .config import JSON_PATH, VALID_ZONES
+from .forecast import fetch_current_forecasts
 from .logging_config import configure_logging
 from .stats import calculate_averages
 from .storage import add_record, load_data, save_data
+from .territories import TERRITORY_NAMES
 from .validations import (
     validate_date,
     validate_humidity,
@@ -253,6 +256,47 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
             page=page,
             total_pages=total_pages,
             total_records=len(rows),
+        )
+
+    @app.route("/prevision")
+    def forecast():
+        zone_filter = request.args.get("zone", "Todas")
+        territory_filter = request.args.get("territory", "Todos")
+        if zone_filter not in ("Todas", *VALID_ZONES):
+            zone_filter = "Todas"
+        if territory_filter not in ("Todos", *TERRITORY_NAMES):
+            territory_filter = "Todos"
+
+        forecast_rows = []
+        error_message = None
+        try:
+            forecast_rows = fetch_current_forecasts()
+        except (ApiConfigurationError, ApiError) as error:
+            logger.error("No se pudo obtener la previsión: %s", error)
+            error_message = (
+                "No se pudo obtener la previsión de Open-Meteo. "
+                "Inténtalo de nuevo más tarde."
+            )
+
+        if zone_filter != "Todas":
+            forecast_rows = [
+                row for row in forecast_rows if row["zone"] == zone_filter
+            ]
+        if territory_filter != "Todos":
+            forecast_rows = [
+                row
+                for row in forecast_rows
+                if row["territory"] == territory_filter
+            ]
+
+        return render_template(
+            "forecast.html",
+            forecast_rows=forecast_rows,
+            zones=VALID_ZONES,
+            territory_names=TERRITORY_NAMES,
+            zone_filter=zone_filter,
+            territory_filter=territory_filter,
+            error_message=error_message,
         )
 
     @app.route("/export/mediciones")

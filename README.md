@@ -257,6 +257,16 @@ variables `CLIMEGREEN_DATABASE_ID` y `CLIMEGREEN_TABLE_ID`. `storage.py` y
 La primera vez que se consulta la tabla vacía se carga el dataset generado en
 la compilación.
 
+### Previsión meteorológica de España
+
+La interfaz web incluye una página **Previsión** que consulta la API pública
+de Open-Meteo para las 50 provincias españolas, Ceuta y Melilla. Los
+territorios se muestran agrupados en Norte, Sur, Este, Oeste y Centro, y
+pueden filtrarse por zona o territorio.
+
+La consulta usa `OPEN_METEO_WEATHER_BASE_URL` si está definida; si no, utiliza
+`https://api.open-meteo.com/v1`. No hace falta una clave para la API pública.
+
 ### Publicar la interfaz web en Render
 
 El archivo `render.yaml` configura la aplicación Flask para ejecutarse con

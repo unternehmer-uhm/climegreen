@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Previsión - ClimeGreen</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">Resiliencia urbana</p>
+      <h1>ClimeGreen</h1>
+    </div>
+    <nav>
+      <a href="{{ url_for('index') }}">Mediciones</a>
+      <a href="{{ url_for('statistics') }}">Estadísticas</a>
+      <a class="active" href="{{ url_for('forecast') }}">Previsión</a>
+    </nav>
+  </header>
+
+  <main class="forecast-page">
+    <section class="forecast-heading">
+      <div>
+        <p class="eyebrow">Open-Meteo</p>
+        <h2>Previsión actual por territorios</h2>
+        <p>Información meteorológica actual de las 50 provincias españolas, Ceuta y Melilla.</p>
+      </div>
+      <span class="forecast-count">{{ forecast_rows | length }} resultados</span>
+    </section>
+
+    {% if error_message %}
+    <div class="notice error">{{ error_message }}</div>
+    {% endif %}
+
+    <form method="get" class="filters forecast-filters">
+      <label>Zona
+        <select name="zone">
+          <option>Todas</option>
+          {% for zone in zones %}
+          <option {{ 'selected' if zone_filter == zone }}>{{ zone }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Territorio
+        <select name="territory">
+          <option>Todos</option>
+          {% for territory in territory_names %}
+          <option {{ 'selected' if territory_filter == territory }}>{{ territory }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit">Filtrar</button>
+      <a class="button secondary" href="{{ url_for('forecast') }}">Limpiar filtros</a>
+    </form>
+
+    <div class="table-wrap">
+      <table class="forecast-table">
+        <thead>
+          <tr>
+            <th>Territorio</th><th>Zona</th><th>Hora</th><th>Estado</th>
+            <th>Temperatura</th><th>Sensación</th><th>Humedad</th>
+            <th>Precipitación</th><th>Lluvia</th><th>Viento</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in forecast_rows %}
+          <tr>
+            <td data-label="Territorio">{{ row.territory }}</td>
+            <td data-label="Zona">{{ row.zone }}</td>
+            <td class="mono" data-label="Hora">{{ row.time }}</td>
+            <td data-label="Estado">{{ row.condition }}</td>
+            <td class="num" data-label="Temperatura">{{ row.temperature }} {{ row.temperature_unit }}</td>
+            <td class="num" data-label="Sensación">{{ row.apparent_temperature }} {{ row.apparent_temperature_unit }}</td>
+            <td class="num" data-label="Humedad">{{ row.humidity }} {{ row.humidity_unit }}</td>
+            <td class="num" data-label="Precipitación">{{ row.precipitation }} {{ row.precipitation_unit }}</td>
+            <td class="num" data-label="Lluvia">{{ row.rain }} {{ row.rain_unit }}</td>
+            <td class="num" data-label="Viento">{{ row.wind_speed }} {{ row.wind_speed_unit }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="10" class="empty">No hay datos de previsión para los filtros seleccionados.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </main>
+</body>
+</html>
