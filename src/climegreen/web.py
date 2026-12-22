@@ -137,6 +137,7 @@ def create_app(
                 "humidity": request.form.get("humidity", ""),
                 "wind": request.form.get("wind", ""),
                 "rain": request.form.get("rain", ""),
+                "source": "manual",
             }
             try:
                 record["temperature"] = float(str(record["temperature"]).replace(",", "."))

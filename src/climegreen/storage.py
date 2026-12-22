@@ -11,8 +11,11 @@ Record = dict[str, Any]
 
 def load_data(json_path: str | Path) -> list[Record]:
     """Load a list of records from JSON, returning an empty list on bad input."""
+    path = Path(json_path)
+    if not path.exists():
+        return []
     try:
-        with Path(json_path).open("r", encoding="utf-8") as file:
+        with path.open("r", encoding="utf-8") as file:
             data = json.load(file)
         if not isinstance(data, list) or not all(
             isinstance(item, dict) for item in data
@@ -45,13 +48,32 @@ def save_data(json_path: str | Path, data: list[Record]) -> None:
 
 
 def add_record(data: list[Record], record: Record) -> bool:
-    """Add a record unless the same date and zone already exist."""
+    """Add a record unless the same date, zone and source already exist."""
+    source = record.get("source") or "manual"
     if any(
         existing.get("date") == record.get("date")
         and existing.get("zone") == record.get("zone")
+        and (existing.get("source") or "manual") == source
         for existing in data
     ):
         return False
+    data.append(record)
+    return True
+
+
+def upsert_record(data: list[Record], record: Record) -> bool:
+    """Insert or replace a record with the same date, zone and source."""
+    source = record.get("source") or "manual"
+    for index, existing in enumerate(data):
+        if (
+            existing.get("date") == record.get("date")
+            and existing.get("zone") == record.get("zone")
+            and (existing.get("source") or "manual") == source
+        ):
+            if existing == record:
+                return False
+            data[index] = record
+            return True
     data.append(record)
     return True
 

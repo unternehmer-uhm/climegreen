@@ -68,6 +68,29 @@ def test_same_date_different_zone_is_allowed():
     assert len(data) == 2
 
 
+def test_manual_and_api_records_can_share_date_and_zone():
+    manual = RECORD_CENTRE.copy()
+    api = RECORD_CENTRE.copy()
+    api["source"] = "open-meteo"
+    data = [manual]
+
+    assert add_record(data, api) is True
+    assert len(data) == 2
+
+
+def test_api_record_is_replaced_when_reingested():
+    from climegreen.storage import upsert_record
+
+    original = RECORD_CENTRE.copy()
+    original["source"] = "open-meteo"
+    updated = original.copy()
+    updated["temperature"] = 21.0
+    data = [original]
+
+    assert upsert_record(data, updated) is True
+    assert data[0]["temperature"] == 21.0
+
+
 def test_filter_by_zone_does_not_mutate_input():
     data = [RECORD_CENTRE, RECORD_NORTH]
     assert filter_by_zone(data, "Centro") == [RECORD_CENTRE]

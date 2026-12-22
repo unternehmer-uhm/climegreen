@@ -280,6 +280,40 @@ La pestaña **Configuración** permite mover cada provincia o ciudad autónoma
 entre Norte, Sur, Este, Oeste y Centro. La asignación se guarda localmente y
 se aplica a las consultas de Mediciones, Estadísticas y Previsión.
 
+### Ingesta automática persistente
+
+El módulo `src/climegreen/ingestion.py` añade una capa de ingesta separada de
+la presentación web y conserva el historial local:
+
+- Consulta los datos actuales de Open-Meteo.
+- Agrupa las 52 provincias y ciudades autónomas por las zonas Norte, Sur,
+  Este, Oeste y Centro.
+- Calcula medias por zona y normaliza temperatura, humedad, viento y lluvia.
+- Guarda cada lectura con `source: "open-meteo"` y `observed_at`.
+- Permite que exista simultáneamente un registro manual y uno automático para
+  la misma fecha y zona.
+- Reemplaza la lectura automática existente al reingestar sin duplicarla.
+
+La configuración no secreta vive en `config.json`. Las credenciales continúan
+en `.env`, fuera de Git. La ingesta puede ejecutarse desde Python:
+
+```python
+from climegreen.ingestion import ingest_current_weather
+
+result = ingest_current_weather()
+print(result["inserted"], result["updated"], result["unchanged"])
+```
+
+También está disponible desde la consola con la opción **4) Ingesta
+automática**. El menú incluye registro manual, consulta por zona, histórico,
+ingesta y salida.
+
+Si Open-Meteo falla por timeout, red o respuesta HTTP, la ingesta devuelve
+`status: "cache"` y conserva los registros API existentes sin sobrescribirlos.
+Las peticiones incluyen reintentos con User-Agent, timeout y pausas; los
+errores 429 y 5xx se reintentan, mientras que otros errores HTTP se informan
+sin persistir datos incompletos.
+
 ### Publicar la interfaz web en Render
 
 El archivo `render.yaml` configura la aplicación Flask para ejecutarse con

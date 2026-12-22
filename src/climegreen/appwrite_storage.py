@@ -24,8 +24,12 @@ WRITE_BATCH = 50
 
 
 def row_id(record: Record) -> str:
-    """Stable row ID built from the date and zone, e.g. ``05-01-2025_centro``."""
-    raw = f"{record.get('date', '')}_{record.get('zone', '')}".casefold()
+    """Build a stable row ID from source, date and zone."""
+    source = record.get("source") or "manual"
+    if source == "manual":
+        raw = f"{record.get('date', '')}_{record.get('zone', '')}".casefold()
+    else:
+        raw = f"{source}_{record.get('date', '')}_{record.get('zone', '')}".casefold()
     return re.sub(r"[^a-z0-9._-]", "-", raw)
 
 
@@ -37,6 +41,10 @@ def to_record(row: dict[str, Any]) -> Record:
     record = {"date": data["date"], "zone": data["zone"]}
     for name in MEASUREMENTS:
         record[name] = float(data[name])
+    if data.get("source"):
+        record["source"] = str(data["source"])
+    if data.get("observed_at"):
+        record["observed_at"] = str(data["observed_at"])
     return record
 
 
@@ -95,19 +103,22 @@ class TableStorage:
         return [to_record(row) for row in rows]
 
     def add_record(self, data: list[Record], record: Record) -> bool:
-        """Accept ``record`` unless the same date and zone already exist."""
+        """Accept ``record`` unless the same date, zone and source already exist."""
+        source = record.get("source") or "manual"
         if any(
             existing.get("date") == record.get("date")
             and existing.get("zone") == record.get("zone")
+            and (existing.get("source") or "manual") == source
             for existing in data
         ):
             return False
-        matches = self._list(
-            [
-                _query("equal", [record["date"]], "date"),
-                _query("equal", [record["zone"]], "zone"),
-            ]
-        )
+        queries = [
+            _query("equal", [record["date"]], "date"),
+            _query("equal", [record["zone"]], "zone"),
+        ]
+        if source != "manual":
+            queries.append(_query("equal", [source], "source"))
+        matches = self._list(queries)
         self._pending = None if matches else record
         return not matches
 

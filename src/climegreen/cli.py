@@ -6,6 +6,7 @@ from typing import Any
 
 from .alerts import evaluate_record, format_alert_block
 from .config import JSON_PATH, VALID_ZONES
+from .ingestion import ingest_current_weather
 from .logging_config import configure_logging
 from .storage import add_record, filter_by_zone, load_data, save_data
 from .validations import (
@@ -64,6 +65,7 @@ def register_record() -> None:
         "humidity": request_number("Humedad (%): "),
         "wind": request_number("Viento (km/h): "),
         "rain": request_number("Lluvia (mm): "),
+        "source": "manual",
     }
     errors = validate_record(record)
     if errors:
@@ -100,6 +102,52 @@ def show_records() -> None:
         )
 
 
+def show_history() -> None:
+    """Display every persisted record, grouped in chronological order."""
+    records = load_data(JSON_PATH)
+    if not records:
+        print("No hay registros históricos disponibles.")
+        return
+    for record in reversed(records):
+        source = record.get("source") or "manual"
+        print(
+            f"{record.get('date', 'Fecha desconocida')} | "
+            f"{record.get('zone', 'Zona desconocida')} | "
+            f"{record.get('temperature', 'N/D')} °C | "
+            f"{record.get('humidity', 'N/D')} % | "
+            f"{record.get('wind', 'N/D')} km/h | "
+            f"{record.get('rain', 'N/D')} mm | {source}"
+        )
+
+
+def ingest_external_weather() -> None:
+    """Run automatic ingestion and report saved or cached records."""
+    print("\nIniciando ingesta automática de Open-Meteo...")
+    result = ingest_current_weather()
+    if result["status"] == "cache":
+        print("No fue posible actualizar la API:")
+        print(f"- {result['error']}")
+        print("Se muestran los registros disponibles en caché.")
+        for record in result["records"]:
+            print(
+                f"{record.get('date')} | {record.get('zone')} | "
+                f"{record.get('temperature')} °C"
+            )
+        return
+    print(
+        f"Ingesta completada: {result['inserted']} insertados, "
+        f"{result['updated']} actualizados, "
+        f"{result['unchanged']} sin cambios."
+    )
+    for record in result["records"]:
+        alerts = evaluate_record(record)
+        status = " | ".join(alerts) if alerts else "Normal"
+        print(
+            f"{record['date']} | {record['zone']} | "
+            f"{record['temperature']} °C | {status}"
+        )
+
+
 def run_console() -> None:
     """Run the interactive console menu."""
     configure_logging()
@@ -107,9 +155,11 @@ def run_console() -> None:
         print("\n=== CLIMEGREEN ===")
         print("1) Registrar medición")
         print("2) Consultar por zona")
-        print("3) Salir")
+        print("3) Histórico")
+        print("4) Ingesta automática")
+        print("5) Salir")
         try:
-            option = input("Selecciona una opción (1-3): ").strip()
+            option = input("Selecciona una opción (1-5): ").strip()
         except (KeyboardInterrupt, EOFError):
             print("\nHasta pronto.")
             return
@@ -118,6 +168,10 @@ def run_console() -> None:
         elif option == "2":
             show_records()
         elif option == "3":
+            show_history()
+        elif option == "4":
+            ingest_external_weather()
+        elif option == "5":
             print("Hasta pronto.")
             return
         else:

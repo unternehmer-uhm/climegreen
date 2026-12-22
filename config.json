@@ -1,0 +1,18 @@
+{
+    "ingestion": {
+        "source": "open-meteo",
+        "update_interval_minutes": 60
+    },
+    "zones": [
+        "Centro",
+        "Norte",
+        "Sur",
+        "Este",
+        "Oeste"
+    ],
+    "thresholds": {
+        "temperature": 35,
+        "wind": 60,
+        "rain": 20
+    }
+}
