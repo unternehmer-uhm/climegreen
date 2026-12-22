@@ -15,10 +15,15 @@
     <nav>
       <a href="{{ url_for('index') }}">Mediciones</a>
       <a class="active" href="{{ url_for('statistics') }}">Estadísticas</a>
+      <a href="{{ url_for('forecast') }}">Previsión</a>
+      <a href="{{ url_for('configuration') }}">Configuración</a>
     </nav>
   </header>
 
   <main class="stats-page">
+    {% if api_error_message %}
+    <div class="notice error">{{ api_error_message }}</div>
+    {% endif %}
     {# Tarjetas de medias. Sin cambios en el backend, el servidor solo pasa
        las filas de la página actual (medias por período con su recuento);
        las medias de las tarjetas son la media ponderada por recuento de

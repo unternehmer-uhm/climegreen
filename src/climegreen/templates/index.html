@@ -15,14 +15,19 @@
     <nav>
       <a class="active" href="{{ url_for('index') }}">Mediciones</a>
       <a href="{{ url_for('statistics') }}">Estadísticas</a>
+      <a href="{{ url_for('forecast') }}">Previsión</a>
+      <a href="{{ url_for('configuration') }}">Configuración</a>
     </nav>
   </header>
 
   <main class="layout">
     <aside class="entry-panel">
       <h2>Nueva medición</h2>
-      {% if message %}
+      {% if message and message_type not in ('error', 'warning') %}
       <div class="notice {{ message_type }}">{{ message }}</div>
+      {% endif %}
+      {% if api_error_message %}
+      <div class="notice error">{{ api_error_message }}</div>
       {% endif %}
       <form method="post" class="measurement-form">
         <label>Fecha (DD/MM/YYYY)
@@ -55,7 +60,7 @@
 
     <section class="records-panel">
       {# Tira de resumen. Sin cambios en el backend, el servidor solo pasa
-         la página actual (12 registros) y total_records; por eso la media
+         la página actual (8 registros) y total_records; por eso la media
          y el recuento de alertas se calculan y se etiquetan como
          "en esta página", no como valores globales. #}
       {% set ns = namespace(alerts=0, temp_sum=0.0, temp_n=0) %}
@@ -145,5 +150,34 @@
       {% endif %}
     </section>
   </main>
+  {% if message and message_type == 'error' %}
+  <dialog class="error-dialog" aria-labelledby="error-dialog-title">
+    <h2 id="error-dialog-title">Error al introducir la medición</h2>
+    <p>{{ message }}</p>
+    <form method="dialog">
+      <button class="primary" type="submit">Cerrar</button>
+    </form>
+  </dialog>
+  <script>
+    const errorDialog = document.querySelector('.error-dialog');
+    if (errorDialog) {
+      errorDialog.showModal();
+    }
+  </script>
+  {% elif message and message_type == 'warning' %}
+  <dialog class="warning-dialog" aria-labelledby="warning-dialog-title">
+    <h2 id="warning-dialog-title">Registro guardado con alertas</h2>
+    <p>{{ message }}</p>
+    <form method="dialog">
+      <button class="primary" type="submit">Cerrar</button>
+    </form>
+  </dialog>
+  <script>
+    const warningDialog = document.querySelector('.warning-dialog');
+    if (warningDialog) {
+      warningDialog.showModal();
+    }
+  </script>
+  {% endif %}
 </body>
 </html>
