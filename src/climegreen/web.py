@@ -14,7 +14,12 @@ from flask import Flask, Response, render_template, request
 from .alerts import evaluate_record
 from .api_client import ApiConfigurationError, ApiError
 from .config import JSON_PATH, VALID_ZONES
-from .forecast import fetch_current_forecasts
+from .forecast import (
+    MEASUREMENTS_END_DATE,
+    MEASUREMENTS_START_DATE,
+    fetch_current_forecasts,
+    fetch_measurement_records,
+)
 from .logging_config import configure_logging
 from .stats import calculate_averages
 from .storage import add_record, load_data, save_data
@@ -148,7 +153,38 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
         date_filter = normalize_date(request.args.get("date", "")) if request.args.get("date") else ""
         alerts_only = request.args.get("alerts") == "1"
 
-        records = normalized_records()
+        api_dates = {
+            datetime.strptime(date_text, "%Y-%m-%d").strftime("%d/%m/%Y")
+            for date_text in (MEASUREMENTS_START_DATE, MEASUREMENTS_END_DATE)
+        }
+        manual_records = [
+            record
+            for record in normalized_records()
+            if record["date"] in api_dates
+        ]
+        try:
+            api_records = fetch_measurement_records()
+            api_error_message = None
+        except (ApiConfigurationError, ApiError) as error:
+            logger.error("No se pudieron obtener las mediciones API: %s", error)
+            api_records = []
+            api_error_message = (
+                "No se pudieron obtener las mediciones de Open-Meteo. "
+                "Inténtalo de nuevo más tarde."
+            )
+        records_by_key = {
+            (record["date"], record["zone"]): record
+            for record in api_records
+        }
+        for record in manual_records:
+            records_by_key[(record["date"], record["zone"])] = record
+        records = list(records_by_key.values())
+        records.sort(
+            key=lambda record: datetime.strptime(
+                record["date"], "%d/%m/%Y"
+            ),
+            reverse=True,
+        )
         if zone_filter != "Todas":
             records = [record for record in records if record["zone"] == zone_filter]
         if date_filter:
@@ -186,6 +222,7 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
             alerts_only=alerts_only,
             message=message,
             message_type=message_type,
+            api_error_message=api_error_message,
             page=page,
             total_pages=total_pages,
             total_records=len(records),

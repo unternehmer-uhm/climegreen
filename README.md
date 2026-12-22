@@ -267,6 +267,10 @@ pueden filtrarse por zona o territorio.
 La consulta usa `OPEN_METEO_WEATHER_BASE_URL` si está definida; si no, utiliza
 `https://api.open-meteo.com/v1`. No hace falta una clave para la API pública.
 
+La pestaña **Mediciones** muestra los datos diarios agregados por zona para
+los días 20/12/2026 y 21/12/2026. Los valores se obtienen de los 52
+territorios configurados y se promedian por zona.
+
 ### Publicar la interfaz web en Render
 
 El archivo `render.yaml` configura la aplicación Flask para ejecutarse con

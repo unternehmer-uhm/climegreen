@@ -20,3 +20,36 @@ def test_forecast_route_filters_by_zone(monkeypatch):
     html = response.get_data(as_text=True)
     assert '<td data-label="Territorio">A Coruña</td>' in html
     assert '<td data-label="Territorio">Madrid</td>' not in html
+
+
+def test_measurements_route_uses_api_records(monkeypatch):
+    monkeypatch.setattr(
+        web,
+        "fetch_measurement_records",
+        lambda: [
+            {
+                "date": "21/12/2026",
+                "zone": "Centro",
+                "temperature": 11,
+                "humidity": 61,
+                "wind": 21,
+                "rain": 2,
+            },
+            {
+                "date": "20/12/2026",
+                "zone": "Norte",
+                "temperature": 10,
+                "humidity": 60,
+                "wind": 20,
+                "rain": 1,
+            },
+        ],
+    )
+    client = web.app.test_client()
+
+    response = client.get("/")
+    html = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert "21/12/2026" in html
+    assert "20/12/2026" in html

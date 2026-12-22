@@ -25,6 +25,9 @@
       {% if message %}
       <div class="notice {{ message_type }}">{{ message }}</div>
       {% endif %}
+      {% if api_error_message %}
+      <div class="notice error">{{ api_error_message }}</div>
+      {% endif %}
       <form method="post" class="measurement-form">
         <label>Fecha (DD/MM/YYYY)
           <input type="text" name="date" value="{{ request.form.get('date', '') }}" required pattern="\d{2}/\d{2}/\d{4}" placeholder="DD/MM/YYYY">
