@@ -115,6 +115,31 @@ def test_measurement_error_appears_in_dialog(monkeypatch):
     assert "errorDialog.showModal()" in html
 
 
+def test_measurement_alert_appears_in_dialog(monkeypatch):
+    monkeypatch.setattr(web, "fetch_measurement_records", lambda: [])
+    monkeypatch.setattr(web, "load_data", lambda _path: [])
+    monkeypatch.setattr(web, "save_data", lambda _path, _data: None)
+    client = web.app.test_client()
+
+    response = client.post(
+        "/",
+        data={
+            "date": "22/12/2026",
+            "zone": "Centro",
+            "temperature": "50",
+            "humidity": "50",
+            "wind": "20",
+            "rain": "0",
+        },
+    )
+    html = response.get_data(as_text=True)
+
+    assert '<dialog class="warning-dialog"' in html
+    assert "Registro guardado con alertas" in html
+    assert "ALERTA ROJA POR CALOR EXTREMO" in html
+    assert "warningDialog.showModal()" in html
+
+
 def test_api_records_override_manual_and_manual_fallback_is_kept(
     monkeypatch,
     tmp_path,

@@ -22,7 +22,7 @@
   <main class="layout">
     <aside class="entry-panel">
       <h2>Nueva medición</h2>
-      {% if message and message_type != 'error' %}
+      {% if message and message_type not in ('error', 'warning') %}
       <div class="notice {{ message_type }}">{{ message }}</div>
       {% endif %}
       {% if api_error_message %}
@@ -161,6 +161,20 @@
     const errorDialog = document.querySelector('.error-dialog');
     if (errorDialog) {
       errorDialog.showModal();
+    }
+  </script>
+  {% elif message and message_type == 'warning' %}
+  <dialog class="warning-dialog" aria-labelledby="warning-dialog-title">
+    <h2 id="warning-dialog-title">Registro guardado con alertas</h2>
+    <p>{{ message }}</p>
+    <form method="dialog">
+      <button class="primary" type="submit">Cerrar</button>
+    </form>
+  </dialog>
+  <script>
+    const warningDialog = document.querySelector('.warning-dialog');
+    if (warningDialog) {
+      warningDialog.showModal();
     }
   </script>
   {% endif %}
