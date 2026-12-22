@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+from datetime import date
+
 from climegreen.forecast import (
     fetch_current_forecasts,
+    fetch_historical_records,
     fetch_measurement_records,
+    historical_date_range,
 )
 from climegreen.territories import SPANISH_TERRITORIES
 
@@ -75,3 +79,42 @@ def test_fetch_measurement_records_aggregates_zones():
     assert records[0]["temperature"] == 11
     assert records[-1]["date"] == "20/12/2026"
     assert records[-1]["zone"] == "Oeste"
+
+
+def test_historical_date_range_ends_yesterday():
+    assert historical_date_range(date(2026, 12, 22)) == (
+        "2024-12-22",
+        "2026-12-21",
+    )
+
+
+def test_fetch_historical_records_aggregates_zones():
+    class HistoricalApiClient:
+        def get_weather(self, endpoint, params):
+            assert endpoint == (
+                "https://archive-api.open-meteo.com/v1/archive"
+            )
+            assert params["start_date"] == "2024-12-22"
+            assert params["end_date"] == "2026-12-21"
+            return [
+                {
+                    "daily": {
+                        "time": ["2026-12-21"],
+                        "temperature_2m_mean": [10],
+                        "relative_humidity_2m_mean": [60],
+                        "wind_speed_10m_max": [20],
+                        "precipitation_sum": [1],
+                    }
+                }
+                for _ in SPANISH_TERRITORIES
+            ]
+
+    rows = fetch_historical_records(
+        HistoricalApiClient(),
+        today=date(2026, 12, 22),
+    )
+
+    assert len(rows) == 5
+    assert rows[0]["date"] == "21/12/2026"
+    assert rows[0]["zone"] == "Centro"
+    assert rows[0]["temperature"] == 10

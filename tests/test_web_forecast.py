@@ -24,7 +24,7 @@ def test_forecast_route_filters_by_zone(monkeypatch):
     assert '<td data-label="Territorio">Madrid</td>' not in html
 
 
-def test_measurements_route_uses_api_records(monkeypatch):
+def test_measurements_route_uses_api_records(monkeypatch, tmp_path):
     monkeypatch.setattr(
         web,
         "fetch_measurement_records",
@@ -47,7 +47,9 @@ def test_measurements_route_uses_api_records(monkeypatch):
             },
         ],
     )
-    client = web.app.test_client()
+    json_path = tmp_path / "datos.json"
+    json_path.write_text("[]", encoding="utf-8")
+    client = web.create_app(json_path).test_client()
 
     response = client.get("/")
     html = response.get_data(as_text=True)
@@ -151,10 +153,10 @@ def test_api_records_override_manual_and_manual_fallback_is_kept(
                 {
                     "date": "21/12/2026",
                     "zone": "Centro",
-                    "temperature": 99,
-                    "humidity": 99,
-                    "wind": 99,
-                    "rain": 99,
+                    "temperature": 12,
+                    "humidity": 62,
+                    "wind": 22,
+                    "rain": 3,
                 },
                 {
                     "date": "22/12/2026",
@@ -188,6 +190,56 @@ def test_api_records_override_manual_and_manual_fallback_is_kept(
     html = response.get_data(as_text=True)
 
     assert '<td class="num" data-label="Temperatura">11</td>' in html
-    assert '<td class="num" data-label="Temperatura">99</td>' not in html
+    assert '<td class="num" data-label="Temperatura">12</td>' not in html
     assert "22/12/2026" in html
     assert '<td class="num" data-label="Temperatura">10</td>' in html
+
+
+def test_statistics_api_records_override_manual(monkeypatch, tmp_path):
+    json_path = tmp_path / "datos.json"
+    json_path.write_text(
+        json.dumps(
+            [
+                {
+                    "date": "21/12/2026",
+                    "zone": "Centro",
+                    "temperature": 12,
+                    "humidity": 62,
+                    "wind": 22,
+                    "rain": 3,
+                },
+                {
+                    "date": "22/12/2026",
+                    "zone": "Norte",
+                    "temperature": 10,
+                    "humidity": 60,
+                    "wind": 20,
+                    "rain": 1,
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        web,
+        "fetch_historical_records",
+        lambda: [
+            {
+                "date": "21/12/2026",
+                "zone": "Centro",
+                "temperature": 11,
+                "humidity": 61,
+                "wind": 21,
+                "rain": 2,
+            }
+        ],
+    )
+    client = web.create_app(json_path).test_client()
+
+    response = client.get("/estadisticas")
+    html = response.get_data(as_text=True)
+
+    assert "21/12/2026" in html
+    assert "22/12/2026" in html
+    assert "11.00" in html
+    assert '<td class="num" data-label="Temperatura media °C">12.00</td>' not in html

@@ -271,6 +271,11 @@ La pestaña **Mediciones** muestra los datos diarios agregados por zona para
 los días 20/12/2026 y 21/12/2026. Los valores se obtienen de los 52
 territorios configurados y se promedian por zona.
 
+La pestaña **Estadísticas** consulta la API Archive de Open-Meteo para los
+últimos dos años, desde el mismo día hace dos años hasta el día anterior al
+inicio de la aplicación. Los registros manuales se incorporan a esos cálculos
+cuando no existe un registro equivalente en la API.
+
 ### Publicar la interfaz web en Render
 
 El archivo `render.yaml` configura la aplicación Flask para ejecutarse con

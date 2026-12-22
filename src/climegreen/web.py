@@ -16,6 +16,7 @@ from .api_client import ApiConfigurationError, ApiError
 from .config import JSON_PATH, VALID_ZONES
 from .forecast import (
     fetch_current_forecasts,
+    fetch_historical_records,
     fetch_measurement_records,
 )
 from .logging_config import configure_logging
@@ -85,6 +86,27 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
                 item["_date"] = datetime.min
             normalized.append(item)
         return sorted(normalized, key=lambda item: item["_date"], reverse=True)
+
+    def statistics_records() -> tuple[list[dict], str | None]:
+        manual_records = normalized_records()
+        try:
+            api_records = fetch_historical_records()
+            api_error_message = None
+        except (ApiConfigurationError, ApiError) as error:
+            logger.error("No se pudieron obtener estadísticas API: %s", error)
+            api_records = []
+            api_error_message = (
+                "No se pudieron obtener los datos históricos de Open-Meteo. "
+                "Se muestran los datos manuales disponibles."
+            )
+
+        records_by_key = {
+            (record["date"], record["zone"]): record
+            for record in manual_records
+        }
+        for record in api_records:
+            records_by_key[(record["date"], record["zone"])] = record
+        return list(records_by_key.values()), api_error_message
 
     @app.route("/", methods=["GET", "POST"])
     def index():
@@ -225,7 +247,8 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
         if period not in ("daily", "weekly", "monthly", "yearly"):
             period = "daily"
         selected_zone = None if zone == "Todas" else zone
-        averages = calculate_averages(normalized_records(), period, selected_zone)
+        records, api_error_message = statistics_records()
+        averages = calculate_averages(records, period, selected_zone)
         logger.info(
             "Consulta de estadísticas: periodo=%s, zona=%s, filas=%d",
             period,
@@ -283,6 +306,7 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
             page=page,
             total_pages=total_pages,
             total_records=len(rows),
+            api_error_message=api_error_message,
         )
 
     @app.route("/prevision")
@@ -359,7 +383,8 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
         if period not in ("daily", "weekly", "monthly", "yearly"):
             period = "daily"
         selected_zone = None if zone == "Todas" else zone
-        averages = calculate_averages(normalized_records(), period, selected_zone)
+        records, _ = statistics_records()
+        averages = calculate_averages(records, period, selected_zone)
         logger.info(
             "Exportación de estadísticas: periodo=%s, zona=%s, filas=%d",
             period,
