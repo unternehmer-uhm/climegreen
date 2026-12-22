@@ -106,17 +106,24 @@ def _forecast_row(
     }
 
 
-def fetch_current_forecasts(client: ApiClient | None = None) -> list[dict[str, Any]]:
+def fetch_current_forecasts(
+    client: ApiClient | None = None,
+    *,
+    territories: tuple[Territory, ...] | None = None,
+) -> list[dict[str, Any]]:
     """Fetch current weather for all configured Spanish territories."""
     api_client = client or create_api_client()
+    territory_list = (
+        territories if territories is not None else SPANISH_TERRITORIES
+    )
     response = api_client.get_weather(
         "forecast",
         {
             "latitude": ",".join(
-                str(territory.latitude) for territory in SPANISH_TERRITORIES
+                str(territory.latitude) for territory in territory_list
             ),
             "longitude": ",".join(
-                str(territory.longitude) for territory in SPANISH_TERRITORIES
+                str(territory.longitude) for territory in territory_list
             ),
             "current": (
                 "temperature_2m,apparent_temperature,"
@@ -128,13 +135,13 @@ def fetch_current_forecasts(client: ApiClient | None = None) -> list[dict[str, A
     )
     if not isinstance(response, list):
         raise ApiError("La respuesta de previsión no es una lista")
-    if len(response) != len(SPANISH_TERRITORIES):
+    if len(response) != len(territory_list):
         raise ApiError(
             "Open-Meteo devolvió un número inesperado de territorios"
         )
 
     rows = []
-    for territory, payload in zip(SPANISH_TERRITORIES, response, strict=True):
+    for territory, payload in zip(territory_list, response, strict=True):
         if not isinstance(payload, dict):
             raise ApiError(
                 f"Open-Meteo devolvió datos inválidos para {territory.name}"
@@ -145,17 +152,22 @@ def fetch_current_forecasts(client: ApiClient | None = None) -> list[dict[str, A
 
 def fetch_measurement_records(
     client: ApiClient | None = None,
+    *,
+    territories: tuple[Territory, ...] | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch and aggregate daily API data for the measurement page."""
     api_client = client or create_api_client()
+    territory_list = (
+        territories if territories is not None else SPANISH_TERRITORIES
+    )
     response = api_client.get_weather(
         "forecast",
         {
             "latitude": ",".join(
-                str(territory.latitude) for territory in SPANISH_TERRITORIES
+                str(territory.latitude) for territory in territory_list
             ),
             "longitude": ",".join(
-                str(territory.longitude) for territory in SPANISH_TERRITORIES
+                str(territory.longitude) for territory in territory_list
             ),
             "start_date": MEASUREMENTS_START_DATE,
             "end_date": MEASUREMENTS_END_DATE,
@@ -168,7 +180,7 @@ def fetch_measurement_records(
     )
     if not isinstance(response, list):
         raise ApiError("La respuesta diaria no es una lista")
-    if len(response) != len(SPANISH_TERRITORIES):
+    if len(response) != len(territory_list):
         raise ApiError(
             "Open-Meteo devolvió un número inesperado de territorios"
         )
@@ -180,7 +192,7 @@ def fetch_measurement_records(
         "wind": "wind_speed_10m_max",
         "rain": "precipitation_sum",
     }
-    for territory, payload in zip(SPANISH_TERRITORIES, response, strict=True):
+    for territory, payload in zip(territory_list, response, strict=True):
         if not isinstance(payload, dict) or not isinstance(
             payload.get("daily"), dict
         ):
@@ -255,18 +267,22 @@ def fetch_historical_records(
     client: ApiClient | None = None,
     *,
     today: date | None = None,
+    territories: tuple[Territory, ...] | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch and aggregate two years of daily API data by zone."""
     api_client = client or create_api_client()
+    territory_list = (
+        territories if territories is not None else SPANISH_TERRITORIES
+    )
     start_date, end_date = historical_date_range(today)
     response = api_client.get_weather(
         ARCHIVE_API_URL,
         {
             "latitude": ",".join(
-                str(territory.latitude) for territory in SPANISH_TERRITORIES
+                str(territory.latitude) for territory in territory_list
             ),
             "longitude": ",".join(
-                str(territory.longitude) for territory in SPANISH_TERRITORIES
+                str(territory.longitude) for territory in territory_list
             ),
             "start_date": start_date,
             "end_date": end_date,
@@ -279,7 +295,7 @@ def fetch_historical_records(
     )
     if not isinstance(response, list):
         raise ApiError("La respuesta histórica no es una lista")
-    if len(response) != len(SPANISH_TERRITORIES):
+    if len(response) != len(territory_list):
         raise ApiError(
             "Open-Meteo devolvió un número inesperado de territorios"
         )
@@ -291,7 +307,7 @@ def fetch_historical_records(
         "wind": "wind_speed_10m_max",
         "rain": "precipitation_sum",
     }
-    for territory, payload in zip(SPANISH_TERRITORIES, response, strict=True):
+    for territory, payload in zip(territory_list, response, strict=True):
         if not isinstance(payload, dict) or not isinstance(
             payload.get("daily"), dict
         ):

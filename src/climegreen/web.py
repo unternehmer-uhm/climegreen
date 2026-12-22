@@ -13,7 +13,7 @@ from flask import Flask, Response, render_template, request
 
 from .alerts import evaluate_record
 from .api_client import ApiConfigurationError, ApiError
-from .config import JSON_PATH, VALID_ZONES
+from .config import JSON_PATH, TERRITORY_CONFIG_PATH, VALID_ZONES
 from .forecast import (
     fetch_current_forecasts,
     fetch_historical_records,
@@ -22,7 +22,14 @@ from .forecast import (
 from .logging_config import configure_logging
 from .stats import calculate_averages
 from .storage import add_record, load_data, save_data
-from .territories import TERRITORY_NAMES
+from .territories import (
+    SPANISH_TERRITORIES,
+    TERRITORY_NAMES,
+    TerritoryConfigurationError,
+    get_configured_territories,
+    load_zone_assignments,
+    save_zone_assignments,
+)
 from .validations import (
     validate_date,
     validate_humidity,
@@ -36,7 +43,10 @@ PACKAGE_DIR = Path(__file__).resolve().parent
 logger = logging.getLogger(__name__)
 
 
-def create_app(json_path: str | Path = JSON_PATH) -> Flask:
+def create_app(
+    json_path: str | Path = JSON_PATH,
+    territory_config_path: str | Path = TERRITORY_CONFIG_PATH,
+) -> Flask:
     configure_logging()
     logger.info("Aplicación Flask creada")
     app = Flask(
@@ -45,6 +55,10 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
         static_folder=str(PACKAGE_DIR / "static"),
     )
     app.config["JSON_PATH"] = Path(json_path)
+    app.config["TERRITORY_CONFIG_PATH"] = Path(territory_config_path)
+
+    def configured_territories():
+        return get_configured_territories(app.config["TERRITORY_CONFIG_PATH"])
 
     def normalize_date(value: object) -> str:
         text = str(value).strip()
@@ -90,9 +104,11 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
     def statistics_records() -> tuple[list[dict], str | None]:
         manual_records = normalized_records()
         try:
-            api_records = fetch_historical_records()
+            api_records = fetch_historical_records(
+                territories=configured_territories()
+            )
             api_error_message = None
-        except (ApiConfigurationError, ApiError) as error:
+        except (ApiConfigurationError, ApiError, TerritoryConfigurationError) as error:
             logger.error("No se pudieron obtener estadísticas API: %s", error)
             api_records = []
             api_error_message = (
@@ -175,9 +191,11 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
 
         manual_records = normalized_records()
         try:
-            api_records = fetch_measurement_records()
+            api_records = fetch_measurement_records(
+                territories=configured_territories()
+            )
             api_error_message = None
-        except (ApiConfigurationError, ApiError) as error:
+        except (ApiConfigurationError, ApiError, TerritoryConfigurationError) as error:
             logger.error("No se pudieron obtener las mediciones API: %s", error)
             api_records = []
             api_error_message = (
@@ -321,8 +339,10 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
         forecast_rows = []
         error_message = None
         try:
-            forecast_rows = fetch_current_forecasts()
-        except (ApiConfigurationError, ApiError) as error:
+            forecast_rows = fetch_current_forecasts(
+                territories=configured_territories()
+            )
+        except (ApiConfigurationError, ApiError, TerritoryConfigurationError) as error:
             logger.error("No se pudo obtener la previsión: %s", error)
             error_message = (
                 "No se pudo obtener la previsión de Open-Meteo. "
@@ -348,6 +368,51 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
             zone_filter=zone_filter,
             territory_filter=territory_filter,
             error_message=error_message,
+        )
+
+    @app.route("/configuracion", methods=["GET", "POST"])
+    def configuration():
+        message = None
+        message_type = "success"
+        assignments = {
+            territory.name: territory.zone for territory in SPANISH_TERRITORIES
+        }
+        try:
+            assignments = load_zone_assignments(
+                app.config["TERRITORY_CONFIG_PATH"]
+            )
+            if request.method == "POST":
+                territory_name = request.form.get("territory", "").strip()
+                zone = request.form.get("zone", "").strip()
+                if territory_name not in assignments or zone not in VALID_ZONES:
+                    raise TerritoryConfigurationError(
+                        "El territorio o la zona seleccionada no es válida"
+                    )
+                assignments[territory_name] = zone
+                save_zone_assignments(
+                    assignments,
+                    app.config["TERRITORY_CONFIG_PATH"],
+                )
+                message = f"{territory_name} se movió a la zona {zone}."
+        except TerritoryConfigurationError as error:
+            logger.error("No se pudo guardar la configuración: %s", error)
+            message = str(error)
+            message_type = "error"
+
+        return render_template(
+            "configuration.html",
+            zones=VALID_ZONES,
+            assignments=assignments,
+            territory_names=TERRITORY_NAMES,
+            zone_counts={
+                zone: sum(
+                    assigned_zone == zone
+                    for assigned_zone in assignments.values()
+                )
+                for zone in VALID_ZONES
+            },
+            message=message,
+            message_type=message_type,
         )
 
     @app.route("/export/mediciones")

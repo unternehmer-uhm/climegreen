@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Configuración - ClimeGreen</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">Resiliencia urbana</p>
+      <h1>ClimeGreen</h1>
+    </div>
+    <nav>
+      <a href="{{ url_for('index') }}">Mediciones</a>
+      <a href="{{ url_for('statistics') }}">Estadísticas</a>
+      <a href="{{ url_for('forecast') }}">Previsión</a>
+      <a class="active" href="{{ url_for('configuration') }}">Configuración</a>
+    </nav>
+  </header>
+
+  <main class="configuration-page">
+    <section class="configuration-heading">
+      <div>
+        <p class="eyebrow">Zonas de España</p>
+        <h2>Configuración de territorios</h2>
+        <p>Selecciona una nueva zona para cada provincia y pulsa Mover. Los datos de mediciones, estadísticas y previsión se recalcularán con la nueva configuración.</p>
+      </div>
+    </section>
+
+    {% if message %}
+    <div class="notice {{ message_type }}">{{ message }}</div>
+    {% endif %}
+
+    <section class="zone-grid" aria-label="Territorios por zona">
+      {% for zone in zones %}
+      <article class="zone-box">
+        <h3>{{ zone }}</h3>
+        <p>{{ zone_counts[zone] }} territorios</p>
+        <div class="territory-list">
+          {% for territory in territory_names %}
+          {% if assignments[territory] == zone %}
+          <form method="post" class="territory-move">
+            <input type="hidden" name="territory" value="{{ territory }}">
+            <span>{{ territory }}</span>
+            <select name="zone" aria-label="Zona de {{ territory }}">
+              {% for target_zone in zones %}
+              <option {{ 'selected' if target_zone == zone }}>{{ target_zone }}</option>
+              {% endfor %}
+            </select>
+            <button type="submit">Mover</button>
+          </form>
+          {% endif %}
+          {% endfor %}
+        </div>
+      </article>
+      {% endfor %}
+    </section>
+  </main>
+</body>
+</html>

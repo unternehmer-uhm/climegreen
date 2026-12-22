@@ -294,6 +294,52 @@ button.secondary:hover, .button.secondary:hover { background: var(--green-soft);
 .forecast-filters select[name="territory"] { min-width: 240px; }
 .forecast-table th, .forecast-table td { white-space: nowrap; }
 
+.configuration-page {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 24px 28px 32px;
+}
+.configuration-heading { margin-bottom: 16px; }
+.configuration-heading h2 { margin: 2px 0 6px; font-size: 26px; }
+.configuration-heading p:not(.eyebrow) { margin: 0; color: var(--muted); }
+.zone-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.zone-box {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.zone-box h3 { margin: 0; font-size: 20px; }
+.zone-box > p {
+  margin: 2px 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.territory-list { display: grid; gap: 10px; }
+.territory-move {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+.territory-move span { font-size: 13px; font-weight: 600; }
+.territory-move select, .territory-move button { width: 100%; }
+
+@media (max-width: 1100px) {
+  .zone-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .zone-grid { grid-template-columns: 1fr; }
+}
+
 /* Filtros: una sola fila flexible, controles de 40 px */
 .filters {
   display: flex;

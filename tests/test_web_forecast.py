@@ -9,7 +9,7 @@ def test_forecast_route_filters_by_zone(monkeypatch):
     monkeypatch.setattr(
         web,
         "fetch_current_forecasts",
-        lambda: [
+        lambda **_kwargs: [
             {"territory": "A Coruña", "zone": "Norte"},
             {"territory": "Madrid", "zone": "Centro"},
         ],
@@ -28,7 +28,7 @@ def test_measurements_route_uses_api_records(monkeypatch, tmp_path):
     monkeypatch.setattr(
         web,
         "fetch_measurement_records",
-        lambda: [
+        lambda **_kwargs: [
             {
                 "date": "21/12/2026",
                 "zone": "Centro",
@@ -63,7 +63,7 @@ def test_measurements_route_shows_eight_rows(monkeypatch):
     monkeypatch.setattr(
         web,
         "fetch_measurement_records",
-        lambda: [
+        lambda **_kwargs: [
             {
                 "date": "21/12/2026",
                 "zone": zone,
@@ -96,7 +96,11 @@ def test_measurements_route_shows_eight_rows(monkeypatch):
 
 
 def test_measurement_error_appears_in_dialog(monkeypatch):
-    monkeypatch.setattr(web, "fetch_measurement_records", lambda: [])
+    monkeypatch.setattr(
+        web,
+        "fetch_measurement_records",
+        lambda **_kwargs: [],
+    )
     client = web.app.test_client()
 
     response = client.post(
@@ -118,7 +122,11 @@ def test_measurement_error_appears_in_dialog(monkeypatch):
 
 
 def test_measurement_alert_appears_in_dialog(monkeypatch):
-    monkeypatch.setattr(web, "fetch_measurement_records", lambda: [])
+    monkeypatch.setattr(
+        web,
+        "fetch_measurement_records",
+        lambda **_kwargs: [],
+    )
     monkeypatch.setattr(web, "load_data", lambda _path: [])
     monkeypatch.setattr(web, "save_data", lambda _path, _data: None)
     client = web.app.test_client()
@@ -173,7 +181,7 @@ def test_api_records_override_manual_and_manual_fallback_is_kept(
     monkeypatch.setattr(
         web,
         "fetch_measurement_records",
-        lambda: [
+        lambda **_kwargs: [
             {
                 "date": "21/12/2026",
                 "zone": "Centro",
@@ -223,7 +231,7 @@ def test_statistics_api_records_override_manual(monkeypatch, tmp_path):
     monkeypatch.setattr(
         web,
         "fetch_historical_records",
-        lambda: [
+        lambda **_kwargs: [
             {
                 "date": "21/12/2026",
                 "zone": "Centro",
@@ -243,3 +251,35 @@ def test_statistics_api_records_override_manual(monkeypatch, tmp_path):
     assert "22/12/2026" in html
     assert "11.00" in html
     assert '<td class="num" data-label="Temperatura media °C">12.00</td>' not in html
+
+
+def test_configuration_moves_territory_and_recalculates(monkeypatch, tmp_path):
+    config_path = tmp_path / "territory_zones.json"
+    json_path = tmp_path / "datos.json"
+    json_path.write_text("[]", encoding="utf-8")
+    client = web.create_app(json_path, config_path).test_client()
+
+    response = client.post(
+        "/configuracion",
+        data={"territory": "Madrid", "zone": "Norte"},
+    )
+    assert response.status_code == 200
+    assert "Madrid se movió a la zona Norte." in response.get_data(
+        as_text=True
+    )
+
+    captured = {}
+
+    def fake_forecast(**kwargs):
+        captured["territories"] = kwargs["territories"]
+        return []
+
+    monkeypatch.setattr(web, "fetch_current_forecasts", fake_forecast)
+    client.get("/prevision")
+
+    madrid = next(
+        territory
+        for territory in captured["territories"]
+        if territory.name == "Madrid"
+    )
+    assert madrid.zone == "Norte"

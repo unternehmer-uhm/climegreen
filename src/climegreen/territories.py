@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import shutil
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .config import TERRITORY_CONFIG_PATH, VALID_ZONES
 
 
 @dataclass(frozen=True)
@@ -71,3 +78,98 @@ SPANISH_TERRITORIES = (
 )
 
 TERRITORY_NAMES = tuple(territory.name for territory in SPANISH_TERRITORIES)
+
+
+class TerritoryConfigurationError(RuntimeError):
+    """Raised when a territory zone configuration is invalid."""
+
+
+def load_zone_assignments(
+    config_path: str | Path = TERRITORY_CONFIG_PATH,
+) -> dict[str, str]:
+    """Load saved territory zones, falling back to the default assignments."""
+    defaults = {territory.name: territory.zone for territory in SPANISH_TERRITORIES}
+    path = Path(config_path)
+    try:
+        with path.open("r", encoding="utf-8") as file:
+            data: Any = json.load(file)
+    except FileNotFoundError:
+        return defaults
+    except (OSError, json.JSONDecodeError) as error:
+        raise TerritoryConfigurationError(
+            f"No se pudo leer la configuración de territorios: {error}"
+        ) from error
+
+    if not isinstance(data, dict):
+        raise TerritoryConfigurationError(
+            "La configuración de territorios debe ser un objeto JSON"
+        )
+    if set(data) != set(defaults):
+        raise TerritoryConfigurationError(
+            "La configuración de territorios no contiene todos los territorios"
+        )
+
+    assignments = {}
+    valid_zones = set(VALID_ZONES)
+    for name, zone in data.items():
+        if zone not in valid_zones:
+            raise TerritoryConfigurationError(
+                f"La zona '{zone}' no es válida para {name}"
+            )
+        assignments[name] = zone
+    return assignments
+
+
+def save_zone_assignments(
+    assignments: dict[str, str],
+    config_path: str | Path = TERRITORY_CONFIG_PATH,
+) -> None:
+    """Persist territory zone assignments atomically."""
+    defaults = {territory.name: territory.zone for territory in SPANISH_TERRITORIES}
+    if set(assignments) != set(defaults):
+        raise TerritoryConfigurationError(
+            "La configuración debe contener todos los territorios"
+        )
+    valid_zones = set(VALID_ZONES)
+    if any(zone not in valid_zones for zone in assignments.values()):
+        raise TerritoryConfigurationError("La configuración contiene una zona inválida")
+
+    path = Path(config_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            delete=False,
+        ) as file:
+            temporary = Path(file.name)
+            json.dump(assignments, file, indent=4, ensure_ascii=False)
+            file.write("\n")
+        if path.exists():
+            shutil.copy2(path, path.with_suffix(path.suffix + ".bak"))
+        temporary.replace(path)
+    except OSError as error:
+        raise TerritoryConfigurationError(
+            f"No se pudo guardar la configuración de territorios: {error}"
+        ) from error
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def get_configured_territories(
+    config_path: str | Path = TERRITORY_CONFIG_PATH,
+) -> tuple[Territory, ...]:
+    """Return territories with their persisted zone assignments."""
+    assignments = load_zone_assignments(config_path)
+    return tuple(
+        Territory(
+            name=territory.name,
+            zone=assignments[territory.name],
+            latitude=territory.latitude,
+            longitude=territory.longitude,
+        )
+        for territory in SPANISH_TERRITORIES
+    )

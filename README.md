@@ -276,6 +276,10 @@ La pestaña **Estadísticas** consulta la API Archive de Open-Meteo para los
 inicio de la aplicación. Los registros manuales se incorporan a esos cálculos
 cuando no existe un registro equivalente en la API.
 
+La pestaña **Configuración** permite mover cada provincia o ciudad autónoma
+entre Norte, Sur, Este, Oeste y Centro. La asignación se guarda localmente y
+se aplica a las consultas de Mediciones, Estadísticas y Previsión.
+
 ### Publicar la interfaz web en Render
 
 El archivo `render.yaml` configura la aplicación Flask para ejecutarse con

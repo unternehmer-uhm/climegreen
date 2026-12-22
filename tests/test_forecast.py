@@ -8,7 +8,11 @@ from climegreen.forecast import (
     fetch_measurement_records,
     historical_date_range,
 )
-from climegreen.territories import SPANISH_TERRITORIES
+from climegreen.territories import (
+    SPANISH_TERRITORIES,
+    get_configured_territories,
+    save_zone_assignments,
+)
 
 
 class FakeApiClient:
@@ -118,3 +122,18 @@ def test_fetch_historical_records_aggregates_zones():
     assert rows[0]["date"] == "21/12/2026"
     assert rows[0]["zone"] == "Centro"
     assert rows[0]["temperature"] == 10
+
+
+def test_configured_territories_use_saved_zone(tmp_path):
+    config_path = tmp_path / "territory_zones.json"
+    assignments = {
+        territory.name: territory.zone for territory in SPANISH_TERRITORIES
+    }
+    assignments["Madrid"] = "Norte"
+    save_zone_assignments(assignments, config_path)
+
+    territories = get_configured_territories(config_path)
+    madrid = next(
+        territory for territory in territories if territory.name == "Madrid"
+    )
+    assert madrid.zone == "Norte"
