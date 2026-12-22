@@ -8,8 +8,9 @@ Este documento describe todos los cambios presentes en la rama
 - **Trabajo añadido en esta evolución**: cambios de `ba2aa96` al commit
   actual `ac573cc`.
 
-La rama actual contiene 18 archivos distintos respecto de su punto de partida
-`cdd3454`: 10 modificados y 8 creados.
+Antes de añadir este documento, la rama contenía 18 archivos distintos respecto
+de su punto de partida `cdd3454`: 10 modificados y 8 creados. Con este
+documento, el total actual es 19 archivos: 10 modificados y 9 creados.
 
 ## Historial de commits añadido
 
@@ -22,6 +23,7 @@ La rama actual contiene 18 archivos distintos respecto de su punto de partida
 | `b8c9fd5` | Ventana emergente para alertas |
 | `0c15b2a` | Estadísticas históricas de dos años desde Open-Meteo Archive |
 | `ac573cc` | Configuración global persistente de zonas |
+| `f1e750d` | Documento detallado de todos los cambios |
 
 ## Alcance completo respecto de `cdd3454`
 
@@ -323,6 +325,19 @@ Documenta:
 - Estadísticas de los últimos dos años.
 - Configuración global de zonas.
 - Uso de datos manuales como respaldo.
+
+### `DOCUMENTACION_FEATURE_EVOLUCION.md`
+
+**Tipo:** creado por este documento.
+
+Es la referencia detallada de la rama:
+
+- Distingue cambios heredados desde `features`.
+- Enumera commits añadidos.
+- Describe cada archivo creado o modificado.
+- Explica el flujo de datos de Mediciones, Estadísticas y Configuración.
+- Registra las validaciones realizadas.
+- Incluye la limitación de cuota de Open-Meteo.
 
 ## Reglas de datos resultantes
 
