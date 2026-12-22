@@ -6,6 +6,7 @@ from typing import Any
 
 from .alerts import evaluate_record, format_alert_block
 from .config import JSON_PATH, VALID_ZONES
+from .logging_config import configure_logging
 from .storage import add_record, filter_by_zone, load_data, save_data
 from .validations import (
     validate_date,
@@ -101,6 +102,7 @@ def show_records() -> None:
 
 def run_console() -> None:
     """Run the interactive console menu."""
+    configure_logging()
     while True:
         print("\n=== CLIMEGREEN ===")
         print("1) Registrar medición")

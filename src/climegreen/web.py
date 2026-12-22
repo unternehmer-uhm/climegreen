@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 from datetime import datetime
 from math import ceil
 from pathlib import Path
@@ -12,6 +13,7 @@ from flask import Flask, Response, render_template, request
 
 from .alerts import evaluate_record
 from .config import JSON_PATH, VALID_ZONES
+from .logging_config import configure_logging
 from .stats import calculate_averages
 from .storage import add_record, load_data, save_data
 from .validations import (
@@ -24,9 +26,12 @@ from .validations import (
 )
 
 PACKAGE_DIR = Path(__file__).resolve().parent
+logger = logging.getLogger(__name__)
 
 
 def create_app(json_path: str | Path = JSON_PATH) -> Flask:
+    configure_logging()
+    logger.info("Aplicación Flask creada")
     app = Flask(
         __name__,
         template_folder=str(PACKAGE_DIR / "templates"),
@@ -80,6 +85,7 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
         message = None
         message_type = "success"
         if request.method == "POST":
+            logger.info("Solicitud POST recibida en /")
             record = {
                 "date": normalize_date(request.form.get("date", "")),
                 "zone": request.form.get("zone", "").strip(),
@@ -97,6 +103,7 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
                 record = {}
 
             if not record:
+                logger.warning("Formulario rechazado: campos numéricos inválidos")
                 message = "Todos los campos numéricos deben contener números."
                 message_type = "error"
             else:
@@ -110,6 +117,7 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
                 )
                 errors = [text for valid, text in validations if not valid]
                 if errors:
+                    logger.warning("Formulario rechazado: %s", " | ".join(errors))
                     message = " ".join(errors)
                     message_type = "error"
                 else:
@@ -117,9 +125,19 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
                     if add_record(data, record):
                         save_data(app.config["JSON_PATH"], data)
                         alerts = evaluate_record(record)
+                        logger.info(
+                            "Registro guardado: %s - %s",
+                            record["zone"],
+                            record["date"],
+                        )
                         message = "Registro guardado correctamente." if not alerts else "Registro guardado con alertas activadas: " + " | ".join(alerts)
                         message_type = "warning" if alerts else "success"
                     else:
+                        logger.warning(
+                            "Registro duplicado rechazado: %s - %s",
+                            record["zone"],
+                            record["date"],
+                        )
                         message = "Ya existe un registro para esa fecha y zona."
                         message_type = "error"
 
@@ -138,6 +156,13 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
             record["severity"] = alert_severity(record)
         if alerts_only:
             records = [record for record in records if record["alerts"]]
+        logger.info(
+            "Consulta de mediciones: zona=%s, fecha=%s, alertas=%s, total=%d",
+            zone_filter,
+            date_filter or "-",
+            alerts_only,
+            len(records),
+        )
 
         try:
             page = max(1, int(request.args.get("page", 1)))
@@ -171,6 +196,12 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
             period = "daily"
         selected_zone = None if zone == "Todas" else zone
         averages = calculate_averages(normalized_records(), period, selected_zone)
+        logger.info(
+            "Consulta de estadísticas: periodo=%s, zona=%s, filas=%d",
+            period,
+            zone,
+            len(averages),
+        )
 
         period_labels = {
             "daily": "Diario",
@@ -230,6 +261,11 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
         records = normalized_records()
         if zone != "Todas":
             records = [record for record in records if record["zone"] == zone]
+        logger.info(
+            "Exportación de mediciones: zona=%s, registros=%d",
+            zone,
+            len(records),
+        )
 
         output = io.StringIO(newline="")
         writer = csv.writer(output)
@@ -253,6 +289,12 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
             period = "daily"
         selected_zone = None if zone == "Todas" else zone
         averages = calculate_averages(normalized_records(), period, selected_zone)
+        logger.info(
+            "Exportación de estadísticas: periodo=%s, zona=%s, filas=%d",
+            period,
+            zone,
+            len(averages),
+        )
 
         output = io.StringIO(newline="")
         writer = csv.writer(output)
