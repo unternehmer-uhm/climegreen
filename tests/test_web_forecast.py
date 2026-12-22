@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from climegreen import web
 
 
@@ -111,3 +113,56 @@ def test_measurement_error_appears_in_dialog(monkeypatch):
     assert '<dialog class="error-dialog"' in html
     assert "Todos los campos numéricos deben contener números." in html
     assert "errorDialog.showModal()" in html
+
+
+def test_api_records_override_manual_and_manual_fallback_is_kept(
+    monkeypatch,
+    tmp_path,
+):
+    json_path = tmp_path / "datos.json"
+    json_path.write_text(
+        json.dumps(
+            [
+                {
+                    "date": "21/12/2026",
+                    "zone": "Centro",
+                    "temperature": 99,
+                    "humidity": 99,
+                    "wind": 99,
+                    "rain": 99,
+                },
+                {
+                    "date": "22/12/2026",
+                    "zone": "Norte",
+                    "temperature": 10,
+                    "humidity": 60,
+                    "wind": 20,
+                    "rain": 1,
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        web,
+        "fetch_measurement_records",
+        lambda: [
+            {
+                "date": "21/12/2026",
+                "zone": "Centro",
+                "temperature": 11,
+                "humidity": 61,
+                "wind": 21,
+                "rain": 2,
+            }
+        ],
+    )
+    client = web.create_app(json_path).test_client()
+
+    response = client.get("/")
+    html = response.get_data(as_text=True)
+
+    assert '<td class="num" data-label="Temperatura">11</td>' in html
+    assert '<td class="num" data-label="Temperatura">99</td>' not in html
+    assert "22/12/2026" in html
+    assert '<td class="num" data-label="Temperatura">10</td>' in html

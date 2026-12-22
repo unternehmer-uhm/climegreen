@@ -15,8 +15,6 @@ from .alerts import evaluate_record
 from .api_client import ApiConfigurationError, ApiError
 from .config import JSON_PATH, VALID_ZONES
 from .forecast import (
-    MEASUREMENTS_END_DATE,
-    MEASUREMENTS_START_DATE,
     fetch_current_forecasts,
     fetch_measurement_records,
 )
@@ -153,15 +151,7 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
         date_filter = normalize_date(request.args.get("date", "")) if request.args.get("date") else ""
         alerts_only = request.args.get("alerts") == "1"
 
-        api_dates = {
-            datetime.strptime(date_text, "%Y-%m-%d").strftime("%d/%m/%Y")
-            for date_text in (MEASUREMENTS_START_DATE, MEASUREMENTS_END_DATE)
-        }
-        manual_records = [
-            record
-            for record in normalized_records()
-            if record["date"] in api_dates
-        ]
+        manual_records = normalized_records()
         try:
             api_records = fetch_measurement_records()
             api_error_message = None
@@ -174,9 +164,9 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
             )
         records_by_key = {
             (record["date"], record["zone"]): record
-            for record in api_records
+            for record in manual_records
         }
-        for record in manual_records:
+        for record in api_records:
             records_by_key[(record["date"], record["zone"])] = record
         records = list(records_by_key.values())
         records.sort(
