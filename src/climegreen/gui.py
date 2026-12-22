@@ -384,6 +384,7 @@ class ClimeGreenApp:
             "humidity": float(self.humidity_var.get().replace(",", ".")),
             "wind": float(self.wind_var.get().replace(",", ".")),
             "rain": float(self.rain_var.get().replace(",", ".")),
+            "source": "manual",
         }
 
     def _save_record(self) -> None:
