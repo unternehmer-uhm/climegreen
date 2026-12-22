@@ -207,7 +207,7 @@ def create_app(json_path: str | Path = JSON_PATH) -> Flask:
             page = max(1, int(request.args.get("page", 1)))
         except ValueError:
             page = 1
-        page_size = 12
+        page_size = 8
         total_pages = max(1, ceil(len(records) / page_size))
         page = min(page, total_pages)
         start = (page - 1) * page_size

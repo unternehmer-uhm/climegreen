@@ -53,3 +53,61 @@ def test_measurements_route_uses_api_records(monkeypatch):
     assert response.status_code == 200
     assert "21/12/2026" in html
     assert "20/12/2026" in html
+
+
+def test_measurements_route_shows_eight_rows(monkeypatch):
+    monkeypatch.setattr(
+        web,
+        "fetch_measurement_records",
+        lambda: [
+            {
+                "date": "21/12/2026",
+                "zone": zone,
+                "temperature": 11,
+                "humidity": 61,
+                "wind": 21,
+                "rain": 2,
+            }
+            for zone in ("Centro", "Norte", "Sur", "Este", "Oeste")
+        ]
+        + [
+            {
+                "date": "20/12/2026",
+                "zone": zone,
+                "temperature": 10,
+                "humidity": 60,
+                "wind": 20,
+                "rain": 1,
+            }
+            for zone in ("Centro", "Norte", "Sur", "Este", "Oeste")
+        ],
+    )
+    client = web.app.test_client()
+
+    response = client.get("/")
+    html = response.get_data(as_text=True)
+
+    assert html.count('data-label="Fecha"') == 8
+    assert "Página 1 de 2" in html
+
+
+def test_measurement_error_appears_in_dialog(monkeypatch):
+    monkeypatch.setattr(web, "fetch_measurement_records", lambda: [])
+    client = web.app.test_client()
+
+    response = client.post(
+        "/",
+        data={
+            "date": "21/12/2026",
+            "zone": "Centro",
+            "temperature": "invalid",
+            "humidity": "61",
+            "wind": "21",
+            "rain": "2",
+        },
+    )
+    html = response.get_data(as_text=True)
+
+    assert '<dialog class="error-dialog"' in html
+    assert "Todos los campos numéricos deben contener números." in html
+    assert "errorDialog.showModal()" in html
