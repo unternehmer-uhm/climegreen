@@ -5,20 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Configuración - ClimeGreen</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <script src="https://unpkg.com/lucide@latest" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <div>
-      <p class="eyebrow">Resiliencia urbana</p>
-      <h1>ClimeGreen</h1>
-    </div>
-    <nav>
-      <a href="{{ url_for('index') }}">Mediciones</a>
-      <a href="{{ url_for('statistics') }}">Estadísticas</a>
-      <a href="{{ url_for('forecast') }}">Previsión</a>
-      <a class="active" href="{{ url_for('configuration') }}">Configuración</a>
-    </nav>
-  </header>
+  <div class="app-shell">
+    {% include '_sidebar.html' %}
+    <div class="app-main">
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">Sistema municipal de monitorización climática</p>
+          <h1>CLIMEGREEN — Ayuntamiento de Resiliencia Urbana y Smart City</h1>
+          <p>Resiliencia urbana · Monitorización climática</p>
+        </div>
+        <span class="status-badge"><i data-lucide="settings"></i>Configuración activa</span>
+      </header>
 
   <main class="configuration-page">
     <section class="configuration-heading">
@@ -58,5 +58,12 @@
       {% endfor %}
     </section>
   </main>
+    </div>
+  </div>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.lucide) window.lucide.createIcons();
+    });
+  </script>
 </body>
 </html>

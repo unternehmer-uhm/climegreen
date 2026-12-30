@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import time
@@ -102,7 +101,17 @@ class ApiClient:
         if self.retry_delay < 0:
             raise ApiConfigurationError("retry_delay no puede ser negativo")
 
-        logger.info("Cliente Open-Meteo configurado")
+        logger.info(
+            "Cliente Open-Meteo configurado",
+            extra={
+                "context": {
+                    "weather_base_url": self.weather_base_url,
+                    "geocoding_base_url": self.geocoding_base_url,
+                    "timeout_seconds": self.timeout,
+                    "max_retries": self.max_retries,
+                }
+            },
+        )
 
     @staticmethod
     def _build_url(base_url: str, endpoint: str) -> str:
@@ -131,7 +140,7 @@ class ApiClient:
         error: str | None = None,
     ) -> None:
         """Write one structured API request log entry."""
-        entry = {
+        context = {
             "event": "api_request",
             "operation": operation,
             "status": status,
@@ -140,8 +149,18 @@ class ApiClient:
             "attempt": attempt,
         }
         if error:
-            entry["error"] = error
-        logger.info(json.dumps(entry, ensure_ascii=False))
+            context["error"] = error
+        level = logging.INFO if success else (
+            logging.WARNING
+            if status and status < 500
+            else logging.ERROR
+        )
+        logger.log(
+            level,
+            "Solicitud HTTP %s",
+            operation,
+            extra={"context": context},
+        )
 
     def _request_json(
         self,
@@ -198,6 +217,28 @@ class ApiClient:
                 ) from error
             except requests.HTTPError as error:
                 latency_ms = (time.perf_counter() - started) * 1000
+                if status == 429:
+                    reason = "Límite diario de Open-Meteo alcanzado"
+                    try:
+                        payload = response.json()
+                    except ValueError:
+                        payload = {}
+                    if isinstance(payload, dict) and payload.get("reason"):
+                        reason = str(payload["reason"])
+                    retry_after = getattr(response, "headers", {}).get(
+                        "Retry-After"
+                    )
+                    if retry_after:
+                        reason = f"{reason}; reintentar después de {retry_after}s"
+                    self._log_request(
+                        operation,
+                        status,
+                        latency_ms,
+                        False,
+                        attempt + 1,
+                        reason,
+                    )
+                    raise ApiError(reason) from error
                 retryable = status == 429 or status >= 500
                 self._log_request(
                     operation,
@@ -387,49 +428,3 @@ class ApiClient:
             "location": location,
             "weather": weather,
         }
-
-    def test_connection(self) -> dict[str, Any]:
-        """Test geocoding and weather requests using Madrid as a sample.
-
-        Args:
-            None.
-
-        Returns:
-            A dictionary with the Madrid geocoding result and current
-            temperature response.
-
-        Raises:
-            ApiError: If either Open-Meteo request fails.
-        """
-        logger.info("Prueba de conexión Open-Meteo iniciada")
-        data = self.get_weather_for_location(
-            "Madrid",
-            {"current": "temperature_2m"},
-        )
-        logger.info("Prueba de conexión Open-Meteo completada")
-        return data
-
-
-def main() -> None:
-    """Configure logging and run a standalone Open-Meteo connection test.
-
-    Args:
-        None.
-
-    Returns:
-        None. The test result is recorded in the ClimeGreen log.
-
-    Raises:
-        ApiConfigurationError: If an Open-Meteo URL is not configured.
-        ApiError: If either Open-Meteo request fails.
-    """
-    configure_logging()
-    data = ApiClient().test_connection()
-    logger.info(
-        "Prueba Open-Meteo finalizada: ubicación=%s",
-        data["location"].get("name", ""),
-    )
-
-
-if __name__ == "__main__":
-    main()

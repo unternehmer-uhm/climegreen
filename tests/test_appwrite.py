@@ -1,3 +1,4 @@
+import re
 from types import SimpleNamespace
 from urllib.parse import urlencode
 
@@ -80,6 +81,7 @@ def test_handle_saves_form_record(tmp_path):
     form = {
         "date": "06/01/2025",
         "zone": "Sur",
+        "region": "Cádiz",
         "temperature": "21.5",
         "humidity": "55",
         "wind": "10",
@@ -91,11 +93,19 @@ def test_handle_saves_form_record(tmp_path):
 
     assert status == 200
     assert "Registro guardado correctamente".encode("utf-8") in body
-    assert len(__import__("json").loads((tmp_path / "datos.json").read_text(encoding="utf-8"))) == 2
+    assert re.search(rb"\d{2}/\d{2}/\d{4} \d{2}:\d{2}", body)
+    saved = __import__("json").loads(
+        (tmp_path / "datos.json").read_text(encoding="utf-8")
+    )
+    assert len(saved) == 2
+    assert saved[-1]["region"] == "Cádiz"
+    assert saved[-1]["source"] == "manual"
+    assert len(saved[-1]["observed_at"]) == 16
+    assert "T" in saved[-1]["observed_at"]
 
 
 def test_handle_reports_invalid_record(tmp_path):
-    form = {"date": "06/01/2025", "zone": "Sur", "temperature": "abc", "humidity": "55", "wind": "10", "rain": "0"}
+    form = {"date": "06/01/2025", "zone": "Sur", "region": "Cádiz", "temperature": "abc", "humidity": "55", "wind": "10", "rain": "0"}
     status, headers, body = handle(
         make_app(tmp_path), make_request("POST", body=urlencode(form).encode("utf-8"))
     )

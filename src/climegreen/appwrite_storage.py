@@ -11,12 +11,16 @@ the JSON versions when the Function runs with ``CLIMEGREEN_DATABASE_ID`` and
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from pathlib import Path
 from typing import Any
 
+from .storage import ensure_record_identity, record_id, record_identity
+
 Record = dict[str, Any]
+logger = logging.getLogger(__name__)
 
 MEASUREMENTS = ("temperature", "humidity", "wind", "rain")
 PAGE_SIZE = 2000
@@ -24,13 +28,8 @@ WRITE_BATCH = 50
 
 
 def row_id(record: Record) -> str:
-    """Build a stable row ID from source, date and zone."""
-    source = record.get("source") or "manual"
-    if source == "manual":
-        raw = f"{record.get('date', '')}_{record.get('zone', '')}".casefold()
-    else:
-        raw = f"{source}_{record.get('date', '')}_{record.get('zone', '')}".casefold()
-    return re.sub(r"[^a-z0-9._-]", "-", raw)
+    """Build a storage-safe row ID using the shared normalized identity."""
+    return re.sub(r"[^a-z0-9._-]", "-", record_id(record))
 
 
 def to_record(row: dict[str, Any]) -> Record:
@@ -39,12 +38,15 @@ def to_record(row: dict[str, Any]) -> Record:
         row = row.to_dict()
     data = row.get("data", row)
     record = {"date": data["date"], "zone": data["zone"]}
+    if data.get("region"):
+        record["region"] = str(data["region"])
     for name in MEASUREMENTS:
         record[name] = float(data[name])
     if data.get("source"):
         record["source"] = str(data["source"])
     if data.get("observed_at"):
         record["observed_at"] = str(data["observed_at"])
+    ensure_record_identity(record)
     return record
 
 
@@ -80,17 +82,38 @@ class TableStorage:
     def _upsert(self, records: list[Record]) -> None:
         for start in range(0, len(records), WRITE_BATCH):
             chunk = records[start:start + WRITE_BATCH]
+            prepared = [
+                ensure_record_identity(record.copy())
+                for record in chunk
+            ]
             self._tables.upsert_rows(
                 database_id=self._database_id,
                 table_id=self._table_id,
-                rows=[{"$id": row_id(record), **record} for record in chunk],
+                rows=[
+                    {"$id": row_id(record), **record}
+                    for record in prepared
+                ],
             )
+        logger.info(
+            "Registros guardados en Appwrite",
+            extra={
+                "context": {
+                    "database_id": self._database_id,
+                    "table_id": self._table_id,
+                    "records": len(records),
+                }
+            },
+        )
 
     def _seed(self, json_path: str | Path | None) -> list[Record]:
         """Load the dataset generated at build time when the table is empty."""
         records = []
         if json_path and Path(json_path).is_file():
             records = json.loads(Path(json_path).read_text(encoding="utf-8"))
+        records = [
+            ensure_record_identity(record.copy())
+            for record in records
+        ]
         if records:
             self._upsert(records)
         return records
@@ -99,26 +122,38 @@ class TableStorage:
         """Return every record in the table, seeding it from ``json_path`` if empty."""
         rows = self._list()
         if not rows:
-            return self._seed(json_path)
-        return [to_record(row) for row in rows]
+            records = self._seed(json_path)
+        else:
+            records = [to_record(row) for row in rows]
+        logger.info(
+            "Datos cargados desde Appwrite",
+            extra={
+                "context": {
+                    "database_id": self._database_id,
+                    "table_id": self._table_id,
+                    "records": len(records),
+                }
+            },
+        )
+        return records
 
     def add_record(self, data: list[Record], record: Record) -> bool:
-        """Accept ``record`` unless the same date, zone and source already exist."""
-        source = record.get("source") or "manual"
-        if any(
-            existing.get("date") == record.get("date")
-            and existing.get("zone") == record.get("zone")
-            and (existing.get("source") or "manual") == source
-            for existing in data
-        ):
+        """Accept unless the same date, zone, region and source exist."""
+        identity = record_identity(record)
+        if any(record_identity(existing) == identity for existing in data):
             return False
+        source = record.get("source") or "manual"
+        region = record.get("region")
         queries = [
             _query("equal", [record["date"]], "date"),
             _query("equal", [record["zone"]], "zone"),
         ]
+        if region:
+            queries.append(_query("equal", [region], "region"))
         if source != "manual":
             queries.append(_query("equal", [source], "source"))
         matches = self._list(queries)
+        ensure_record_identity(record)
         self._pending = None if matches else record
         return not matches
 
@@ -182,4 +217,8 @@ def install(web_module: Any, storage: TableStorage | None = None) -> TableStorag
         web_module.load_data = storage.load_data
         web_module.add_record = storage.add_record
         web_module.save_data = storage.save_data
+    else:
+        logger.warning(
+            "Persistencia Appwrite no disponible; se usa almacenamiento local",
+        )
     return storage

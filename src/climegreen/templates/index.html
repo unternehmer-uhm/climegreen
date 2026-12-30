@@ -5,20 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ClimeGreen</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <script src="https://unpkg.com/lucide@latest" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <div>
-      <p class="eyebrow">Resiliencia urbana</p>
-      <h1>ClimeGreen</h1>
-    </div>
-    <nav>
-      <a class="active" href="{{ url_for('index') }}">Mediciones</a>
-      <a href="{{ url_for('statistics') }}">Estadísticas</a>
-      <a href="{{ url_for('forecast') }}">Previsión</a>
-      <a href="{{ url_for('configuration') }}">Configuración</a>
-    </nav>
-  </header>
+  <div class="app-shell">
+    {% include '_sidebar.html' %}
+    <div class="app-main">
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">Sistema municipal de monitorización climática</p>
+          <h1>CLIMEGREEN — Ayuntamiento de Resiliencia Urbana y Smart City</h1>
+          <p>Resiliencia urbana · Monitorización climática</p>
+        </div>
+        <div class="header-actions">
+          <span class="status-badge success"><i data-lucide="database"></i>Caché local sincronizado</span>
+          <span class="status-badge"><i data-lucide="wifi"></i>API Open-Meteo conectada</span>
+          <span class="status-badge"><i data-lucide="clock-3"></i>Última ingesta {{ last_ingest }}</span>
+          <a class="button secondary" href="{{ url_for('export_measurements', zone=zone_filter) }}">
+            <i data-lucide="download"></i>
+            Exportar CSV
+          </a>
+        </div>
+      </header>
 
   <main class="layout">
     <aside class="entry-panel">
@@ -30,31 +38,38 @@
       <div class="notice error">{{ api_error_message }}</div>
       {% endif %}
       <form method="post" class="measurement-form">
-        <label>Fecha (DD/MM/YYYY)
-          <input type="text" name="date" value="{{ request.form.get('date', '') }}" required pattern="\d{2}/\d{2}/\d{4}" placeholder="DD/MM/YYYY">
+        <label>Fecha
+          <input type="date" name="date" value="{{ form_date }}" required>
         </label>
         <label>Zona
-          <select name="zone" required>
-            <option value="" disabled {{ 'selected' if not request.form.get('zone') }}>Seleccionar zona</option>
+          <select name="zone" id="measurement-zone" required>
+            <option value="" disabled {{ 'selected' if not form_values.get('zone') }}>Seleccionar zona</option>
             {% for zone in zones %}
-            <option value="{{ zone }}" {{ 'selected' if request.form.get('zone') == zone }}>{{ zone }}</option>
+            <option value="{{ zone }}" {{ 'selected' if form_values.get('zone') == zone }}>{{ zone }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Ciudad o Región
+          <select name="region" id="measurement-region" data-selected-region="{{ form_values.get('region', '') }}" required {{ 'disabled' if not form_values.get('zone') }}>
+            <option value="">Seleccionar región</option>
+            {% for region in regions_by_zone.get(form_values.get('zone'), []) %}
+            <option value="{{ region }}" {{ 'selected' if form_values.get('region') == region }}>{{ region }}</option>
             {% endfor %}
           </select>
         </label>
         <label>Temperatura (°C) [-20 a 50]
-          <input type="number" name="temperature" step="0.1" required value="{{ request.form.get('temperature', '') }}">
+          <input type="number" name="temperature" step="0.1" required value="{{ form_values.get('temperature', '') }}">
         </label>
         <label>Humedad (%) [0 a 100]
-          <input type="number" name="humidity" step="0.1" required value="{{ request.form.get('humidity', '') }}">
+          <input type="number" name="humidity" step="0.1" required value="{{ form_values.get('humidity', '') }}">
         </label>
         <label>Viento (km/h) [0 a 150]
-          <input type="number" name="wind" step="0.1" required value="{{ request.form.get('wind', '') }}">
+          <input type="number" name="wind" step="0.1" required value="{{ form_values.get('wind', '') }}">
         </label>
         <label>Lluvia (mm) [mínimo 0, sin máximo]
-          <input type="number" name="rain" step="0.1" required value="{{ request.form.get('rain', '') }}">
+          <input type="number" name="rain" step="0.1" required value="{{ form_values.get('rain', '') }}">
         </label>
         <button class="primary" type="submit">Guardar y evaluar</button>
-        <a class="button secondary" href="{{ url_for('index') }}">Limpiar formulario</a>
       </form>
     </aside>
 
@@ -94,45 +109,69 @@
 
       <form method="get" class="filters">
         <label>Zona
-          <select name="zone">
+          <select name="zone" id="filter-zone">
             <option>Todas</option>
             {% for zone in zones %}
             <option {{ 'selected' if zone_filter == zone }}>{{ zone }}</option>
             {% endfor %}
           </select>
         </label>
-        <label>Fecha
-          <input type="text" name="date" value="{{ date_filter }}" placeholder="DD/MM/YYYY">
+        <label>Ciudad
+          <select name="region" id="filter-region" data-selected-region="{{ region_filter }}">
+            <option value="Todas">Todas</option>
+            {% for region in regions_by_zone.get(zone_filter, []) %}
+            <option value="{{ region }}" {{ 'selected' if region_filter == region }}>{{ region }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Desde
+          <input type="date" name="date_from" value="{{ date_from }}">
+        </label>
+        <label>Hasta
+          <input type="date" name="date_to" value="{{ date_to }}">
         </label>
         <label class="checkbox">
           <input type="checkbox" name="alerts" value="1" {{ 'checked' if alerts_only }}>
           Solo alertas
         </label>
         <button type="submit">Filtrar</button>
-        <a class="button secondary" href="{{ url_for('export_measurements', zone=zone_filter) }}">Exportar CSV</a>
+        <a class="button secondary" href="{{ url_for('index') }}">Limpiar filtro</a>
       </form>
 
       <div class="table-wrap">
+        <h2 class="records-title">REGISTRO DE MEDICIONES</h2>
         <table>
           <thead>
             <tr>
-              <th>Fecha</th><th>Zona</th><th>Temperatura</th><th>Humedad</th>
-              <th>Viento</th><th>Lluvia</th><th>Estado</th>
+              <th>Fecha y Hora</th><th>Zona (Ciudad o Región)</th><th>Fuente / Origen</th>
+              <th>Temperatura °C</th><th>Humedad %</th><th>Viento km/h</th>
+              <th>Lluvia mm</th><th>Estado</th>
             </tr>
           </thead>
           <tbody>
             {% for record in records %}
             <tr>
-              <td class="mono" data-label="Fecha">{{ record.date }}</td>
-              <td data-label="Zona">{{ record.zone }}</td>
+              <td class="mono" data-label="Fecha">{{ record.display_date }}</td>
+              <td data-label="Zona (Región)">{{ record.zone_region }}</td>
+              <td data-label="Fuente / Origen"><span class="source-badge">{{ record.source_label }}</span></td>
               <td class="num" data-label="Temperatura">{{ record.temperature }}</td>
               <td class="num" data-label="Humedad">{{ record.humidity }}</td>
               <td class="num" data-label="Viento">{{ record.wind }}</td>
               <td class="num" data-label="Lluvia">{{ record.rain }}</td>
-              <td data-label="Estado"><span class="pill pill-{{ record.severity }}">{{ ' | '.join(record.alerts) if record.alerts else 'Normal' }}</span></td>
+              <td data-label="Estado">
+                {% if record.alert_badges %}
+                  <div class="alert-badges">
+                    {% for badge in record.alert_badges %}
+                    <div class="alert-line alert-{{ badge.severity }}">{{ badge.text }}</div>
+                    {% endfor %}
+                  </div>
+                {% else %}
+                  <span class="pill pill-normal">Normal</span>
+                {% endif %}
+              </td>
             </tr>
             {% else %}
-            <tr><td colspan="7" class="empty">No hay registros para los filtros seleccionados.</td></tr>
+            <tr><td colspan="8" class="empty">No hay registros para los filtros seleccionados.</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -140,16 +179,18 @@
       {% if total_pages > 1 %}
       <nav class="pagination" aria-label="Paginación de mediciones">
         {% if page > 1 %}
-        <a class="button secondary" href="{{ url_for('index', zone=zone_filter, date=date_filter, alerts=('1' if alerts_only else none), page=page-1) }}">Anterior</a>
+        <a class="button secondary" href="{{ url_for('index', zone=zone_filter, region=region_filter, date_from=date_from, date_to=date_to, alerts=('1' if alerts_only else none), page=page-1) }}">Anterior</a>
         {% endif %}
         <span>Página {{ page }} de {{ total_pages }} · {{ total_records }} registros</span>
         {% if page < total_pages %}
-        <a class="button secondary" href="{{ url_for('index', zone=zone_filter, date=date_filter, alerts=('1' if alerts_only else none), page=page+1) }}">Siguiente</a>
+        <a class="button secondary" href="{{ url_for('index', zone=zone_filter, region=region_filter, date_from=date_from, date_to=date_to, alerts=('1' if alerts_only else none), page=page+1) }}">Siguiente</a>
         {% endif %}
       </nav>
       {% endif %}
     </section>
   </main>
+    </div>
+  </div>
   {% if message and message_type == 'error' %}
   <dialog class="error-dialog" aria-labelledby="error-dialog-title">
     <h2 id="error-dialog-title">Error al introducir la medición</h2>
@@ -179,5 +220,54 @@
     }
   </script>
   {% endif %}
+  <script>
+    const regionOptions = {{ regions_by_zone | tojson }};
+    const zoneSelect = document.querySelector('#measurement-zone');
+    const regionSelect = document.querySelector('#measurement-region');
+    function updateRegions() {
+      if (!zoneSelect || !regionSelect) return;
+      const selectedRegion = regionSelect.dataset.selectedRegion || '';
+      const options = regionOptions[zoneSelect.value] || [];
+      regionSelect.innerHTML = '<option value="">Seleccionar región</option>';
+      options.forEach((region) => {
+        const option = document.createElement('option');
+        option.value = region;
+        option.textContent = region;
+        option.selected = region === selectedRegion;
+        regionSelect.appendChild(option);
+      });
+      regionSelect.disabled = options.length === 0;
+      regionSelect.dataset.selectedRegion = '';
+    }
+    if (zoneSelect) {
+      zoneSelect.addEventListener('change', updateRegions);
+      updateRegions();
+    }
+    const filterZone = document.querySelector('#filter-zone');
+    const filterRegion = document.querySelector('#filter-region');
+    function updateFilterRegions() {
+      if (!filterZone || !filterRegion) return;
+      const selected = filterRegion.dataset.selectedRegion || '';
+      const options = filterZone.value === 'Todas'
+        ? [...new Set(Object.values(regionOptions).flat())]
+        : (regionOptions[filterZone.value] || []);
+      filterRegion.innerHTML = '<option value="Todas">Todas</option>';
+      options.forEach((region) => {
+        const option = document.createElement('option');
+        option.value = region;
+        option.textContent = region;
+        option.selected = region === selected;
+        filterRegion.appendChild(option);
+      });
+      filterRegion.dataset.selectedRegion = '';
+    }
+    if (filterZone) {
+      filterZone.addEventListener('change', updateFilterRegions);
+      updateFilterRegions();
+    }
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.lucide) window.lucide.createIcons();
+    });
+  </script>
 </body>
 </html>

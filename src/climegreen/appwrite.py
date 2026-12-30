@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import sys
 from typing import Any
 
@@ -11,6 +12,8 @@ from flask import Flask
 from . import web
 from .appwrite_storage import install, set_request_key
 from .logging_config import configure_logging
+
+logger = logging.getLogger(__name__)
 
 # In Appwrite the JSON file is read-only, so records are kept in a table instead.
 install(web)
@@ -90,5 +93,16 @@ def main(context: Any):
     headers = dict(context.req.headers or {})
     set_request_key(headers.get("x-appwrite-key"))
     status, response_headers, body = handle(app, context.req)
+    logger.info(
+        "Solicitud Appwrite completada",
+        extra={
+            "context": {
+                "method": context.req.method,
+                "path": context.req.path,
+                "status": status,
+                "response_bytes": len(body),
+            }
+        },
+    )
     context.log(f"{context.req.method} {context.req.path} -> {status} ({len(body)} bytes)")
     return to_response(context, status, response_headers, body)

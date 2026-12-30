@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta
@@ -10,11 +11,10 @@ from typing import Any
 from dotenv import load_dotenv
 
 from .api_client import ApiClient, ApiError
-from .config import VALID_ZONES
 from .territories import SPANISH_TERRITORIES, Territory
 
-MEASUREMENTS_START_DATE = "2026-12-20"
-MEASUREMENTS_END_DATE = "2026-12-21"
+logger = logging.getLogger(__name__)
+
 ARCHIVE_API_URL = "https://archive-api.open-meteo.com/v1/archive"
 
 WEATHER_DESCRIPTIONS = {
@@ -68,7 +68,22 @@ def _weather_description(weather_code: Any) -> str:
     try:
         return WEATHER_DESCRIPTIONS.get(int(weather_code), "Condición desconocida")
     except (TypeError, ValueError):
+        logger.warning(
+            "Código meteorológico desconocido",
+            extra={"context": {"weather_code": weather_code}},
+        )
         return "Condición desconocida"
+
+
+def _format_observed_time(value: Any) -> str:
+    """Format an ISO Open-Meteo timestamp for display."""
+    text = str(value).strip()
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        parsed = parsed.replace(tzinfo=None)
+        return parsed.strftime("%d/%m/%Y %H:%M")
+    except ValueError:
+        return text
 
 
 def _forecast_row(
@@ -83,12 +98,14 @@ def _forecast_row(
         )
 
     weather_code = current.get("weather_code")
+    observed_at = str(current.get("time", "")).strip()
     return {
         "territory": territory.name,
         "zone": territory.zone,
         "latitude": territory.latitude,
         "longitude": territory.longitude,
-        "time": current.get("time", ""),
+        "time": observed_at,
+        "display_time": _format_observed_time(observed_at),
         "temperature": current.get("temperature_2m"),
         "temperature_unit": units.get("temperature_2m", "°C"),
         "apparent_temperature": current.get("apparent_temperature"),
@@ -139,6 +156,15 @@ def fetch_current_forecasts(
         raise ApiError(
             "Open-Meteo devolvió un número inesperado de territorios"
         )
+    logger.info(
+        "Previsión actual recibida",
+        extra={
+            "context": {
+                "territories": len(territory_list),
+                "responses": len(response),
+            }
+        },
+    )
 
     rows = []
     for territory, payload in zip(territory_list, response, strict=True):
@@ -150,16 +176,27 @@ def fetch_current_forecasts(
     return rows
 
 
+def measurement_date_range(today: date | None = None) -> tuple[str, str]:
+    """Return the two-day range ending yesterday."""
+    current_day = today or date.today()
+    return (
+        (current_day - timedelta(days=2)).isoformat(),
+        (current_day - timedelta(days=1)).isoformat(),
+    )
+
+
 def fetch_measurement_records(
     client: ApiClient | None = None,
     *,
     territories: tuple[Territory, ...] | None = None,
+    today: date | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch and aggregate daily API data for the measurement page."""
     api_client = client or create_api_client()
     territory_list = (
         territories if territories is not None else SPANISH_TERRITORIES
     )
+    start_date, end_date = measurement_date_range(today)
     response = api_client.get_weather(
         "forecast",
         {
@@ -169,8 +206,8 @@ def fetch_measurement_records(
             "longitude": ",".join(
                 str(territory.longitude) for territory in territory_list
             ),
-            "start_date": MEASUREMENTS_START_DATE,
-            "end_date": MEASUREMENTS_END_DATE,
+            "start_date": start_date,
+            "end_date": end_date,
             "daily": (
                 "temperature_2m_mean,relative_humidity_2m_mean,"
                 "wind_speed_10m_max,precipitation_sum"
@@ -184,14 +221,25 @@ def fetch_measurement_records(
         raise ApiError(
             "Open-Meteo devolvió un número inesperado de territorios"
         )
+    logger.info(
+        "Mediciones diarias recibidas",
+        extra={
+            "context": {
+                "territories": len(territory_list),
+                "responses": len(response),
+                "start_date": start_date,
+                "end_date": end_date,
+            }
+        },
+    )
 
-    values_by_date: dict[str, dict[str, dict[str, list[float]]]] = {}
     api_fields = {
         "temperature": "temperature_2m_mean",
         "humidity": "relative_humidity_2m_mean",
         "wind": "wind_speed_10m_max",
         "rain": "precipitation_sum",
     }
+    records = []
     for territory, payload in zip(territory_list, response, strict=True):
         if not isinstance(payload, dict) or not isinstance(
             payload.get("daily"), dict
@@ -209,10 +257,14 @@ def fetch_measurement_records(
 
         for index, date_value in enumerate(dates):
             date_text = str(date_value)
-            zone_values = values_by_date.setdefault(date_text, {}).setdefault(
-                territory.zone,
-                {field: [] for field in api_fields},
-            )
+            record = {
+                "date": datetime.strptime(
+                    date_text, "%Y-%m-%d"
+                ).strftime("%d/%m/%Y"),
+                "zone": territory.zone,
+                "region": territory.name,
+                "source": "open-meteo",
+            }
             for field, api_field in api_fields.items():
                 field_values = daily.get(api_field)
                 if not isinstance(field_values, list) or index >= len(field_values):
@@ -221,45 +273,27 @@ def fetch_measurement_records(
                         f"{territory.name}"
                     )
                 value = field_values[index]
-                if value is not None:
-                    zone_values[field].append(float(value))
-
-    records = []
-    for date_text in sorted(values_by_date, reverse=True):
-        date_label = datetime.strptime(date_text, "%Y-%m-%d").strftime(
-            "%d/%m/%Y"
-        )
-        for zone in VALID_ZONES:
-            zone_values = values_by_date[date_text].get(zone)
-            if zone_values is None:
-                continue
-            record = {
-                "date": date_label,
-                "zone": zone,
-            }
-            for field, values in zone_values.items():
-                if not values:
+                if value is None:
                     raise ApiError(
-                        f"Open-Meteo no devolvió {field} para "
-                        f"{zone} el {date_label}"
+                        f"Open-Meteo no devolvió {api_field} para "
+                        f"{territory.name}"
                     )
-                record[field] = round(sum(values) / len(values), 2)
+                record[field] = float(value)
             records.append(record)
+    records.sort(
+        key=lambda record: (
+            -datetime.strptime(record["date"], "%d/%m/%Y").toordinal(),
+            record["region"],
+        )
+    )
     return records
 
 
 def historical_date_range(today: date | None = None) -> tuple[str, str]:
-    """Return a two-year range ending the day before ``today``."""
+    """Return a 90-day range ending the day before ``today``."""
     current_day = today or date.today()
     end_day = current_day - timedelta(days=1)
-    try:
-        start_day = current_day.replace(year=current_day.year - 2)
-    except ValueError:
-        start_day = current_day.replace(
-            year=current_day.year - 2,
-            month=3,
-            day=1,
-        ) - timedelta(days=1)
+    start_day = end_day - timedelta(days=89)
     return start_day.isoformat(), end_day.isoformat()
 
 
@@ -269,7 +303,7 @@ def fetch_historical_records(
     today: date | None = None,
     territories: tuple[Territory, ...] | None = None,
 ) -> list[dict[str, Any]]:
-    """Fetch and aggregate two years of daily API data by zone."""
+    """Fetch 90 days of daily API data for configured territories."""
     api_client = client or create_api_client()
     territory_list = (
         territories if territories is not None else SPANISH_TERRITORIES
@@ -299,14 +333,25 @@ def fetch_historical_records(
         raise ApiError(
             "Open-Meteo devolvió un número inesperado de territorios"
         )
+    logger.info(
+        "Datos históricos recibidos",
+        extra={
+            "context": {
+                "territories": len(territory_list),
+                "responses": len(response),
+                "start_date": start_date,
+                "end_date": end_date,
+            }
+        },
+    )
 
-    values_by_date: dict[str, dict[str, dict[str, list[float]]]] = {}
     api_fields = {
         "temperature": "temperature_2m_mean",
         "humidity": "relative_humidity_2m_mean",
         "wind": "wind_speed_10m_max",
         "rain": "precipitation_sum",
     }
+    records = []
     for territory, payload in zip(territory_list, response, strict=True):
         if not isinstance(payload, dict) or not isinstance(
             payload.get("daily"), dict
@@ -325,10 +370,14 @@ def fetch_historical_records(
 
         for index, date_value in enumerate(dates):
             date_text = str(date_value)
-            zone_values = values_by_date.setdefault(date_text, {}).setdefault(
-                territory.zone,
-                {field: [] for field in api_fields},
-            )
+            record = {
+                "date": datetime.strptime(
+                    date_text, "%Y-%m-%d"
+                ).strftime("%d/%m/%Y"),
+                "zone": territory.zone,
+                "region": territory.name,
+                "source": "open-meteo",
+            }
             for field, api_field in api_fields.items():
                 field_values = daily.get(api_field)
                 if not isinstance(field_values, list) or index >= len(field_values):
@@ -337,25 +386,17 @@ def fetch_historical_records(
                         f"{territory.name}"
                     )
                 value = field_values[index]
-                if value is not None:
-                    zone_values[field].append(float(value))
-
-    records = []
-    for date_text in sorted(values_by_date, reverse=True):
-        date_label = datetime.strptime(date_text, "%Y-%m-%d").strftime(
-            "%d/%m/%Y"
-        )
-        for zone in VALID_ZONES:
-            zone_values = values_by_date[date_text].get(zone)
-            if zone_values is None:
-                continue
-            record = {"date": date_label, "zone": zone}
-            for field, values in zone_values.items():
-                if not values:
+                if value is None:
                     raise ApiError(
-                        f"Open-Meteo no devolvió {field} para "
-                        f"{zone} el {date_label}"
+                        f"Open-Meteo no devolvió {api_field} para "
+                        f"{territory.name}"
                     )
-                record[field] = round(sum(values) / len(values), 2)
+                record[field] = float(value)
             records.append(record)
+    records.sort(
+        key=lambda record: (
+            -datetime.strptime(record["date"], "%d/%m/%Y").toordinal(),
+            record["region"],
+        )
+    )
     return records

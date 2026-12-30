@@ -1,5 +1,6 @@
 """Calculate climate measurement averages for daily, weekly, monthly, and yearly periods."""
 
+import logging
 from datetime import date, datetime
 from typing import Any
 
@@ -21,6 +22,7 @@ MEASUREMENT_VALIDATORS = {
     "rain": validate_rain,
 }
 DATE_FORMATS = ("%d/%m/%Y", "%Y-%m-%d")
+logger = logging.getLogger(__name__)
 
 
 def _parse_date(value: Any) -> date | None:
@@ -119,6 +121,18 @@ def calculate_averages(
             for name, total in totals[key].items()
         }
         result[key]["count"] = counts[key]
+    logger.info(
+        "Cálculo de promedios completado",
+        extra={
+            "context": {
+                "period": period,
+                "zone": zone or "Todas",
+                "input_records": len(records),
+                "valid_records": sum(counts.values()),
+                "periods": len(result),
+            }
+        },
+    )
     return result
 
 

@@ -9,19 +9,19 @@ from datetime import datetime
 from math import ceil
 from pathlib import Path
 
-from flask import Flask, Response, render_template, request
+from flask import Flask, Response, redirect, render_template, request, url_for
 
-from .alerts import evaluate_record
+from .alerts import evaluate_record, log_alerted_record
 from .api_client import ApiConfigurationError, ApiError
 from .config import JSON_PATH, TERRITORY_CONFIG_PATH, VALID_ZONES
 from .forecast import (
     fetch_current_forecasts,
-    fetch_historical_records,
     fetch_measurement_records,
 )
+from .ingestion import ingest_current_weather
 from .logging_config import configure_logging
 from .stats import calculate_averages
-from .storage import add_record, load_data, save_data
+from .storage import add_record, load_data, record_identity, save_data
 from .territories import (
     SPANISH_TERRITORIES,
     TERRITORY_NAMES,
@@ -48,7 +48,6 @@ def create_app(
     territory_config_path: str | Path = TERRITORY_CONFIG_PATH,
 ) -> Flask:
     configure_logging()
-    logger.info("Aplicación Flask creada")
     app = Flask(
         __name__,
         template_folder=str(PACKAGE_DIR / "templates"),
@@ -69,6 +68,88 @@ def create_app(
                 continue
         return text
 
+    def date_for_input(value: object) -> str:
+        text = str(value).strip()
+        for date_format in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
+            try:
+                return datetime.strptime(text, date_format).strftime("%Y-%m-%d")
+            except ValueError:
+                continue
+        return ""
+
+    def regions_by_zone() -> dict[str, list[str]]:
+        options = {zone: [] for zone in VALID_ZONES}
+        for territory in configured_territories():
+            options.setdefault(territory.zone, []).append(territory.name)
+        return options
+
+    def normalize_record(record: dict) -> dict:
+        zone = str(record.get("zone", record.get("zona", ""))).strip()
+        region = str(record.get("region", "")).strip() or zone
+        raw_source = record.get("source")
+        source_legacy = not raw_source
+        source = str(raw_source or "manual").strip()
+        if source == "open-meteo":
+            source_label = "API (open-meteo)"
+        elif source == "manual":
+            source_label = "Manual*" if source_legacy else "Manual"
+        else:
+            source_label = source
+
+        date_text = normalize_date(record.get("date", record.get("fecha", "")))
+        observed_at = str(record.get("observed_at", "")).strip()
+        has_observed_at = bool(observed_at)
+        parsed_observed_at = None
+        if observed_at:
+            try:
+                parsed_observed_at = datetime.fromisoformat(
+                    observed_at.replace("Z", "+00:00")
+                )
+                parsed_observed_at = parsed_observed_at.replace(tzinfo=None)
+            except ValueError:
+                parsed_observed_at = None
+        try:
+            registered_date = datetime.strptime(date_text, "%d/%m/%Y")
+        except ValueError:
+            registered_date = datetime.min
+        if parsed_observed_at is None:
+            parsed_observed_at = registered_date
+
+        item = {
+            "record_key": record_identity(record),
+            "date": (
+                datetime.strptime(date_text, "%d/%m/%Y").strftime(
+                    "%d/%m/%Y"
+                )
+                if date_text
+                else registered_date.strftime("%d/%m/%Y")
+            ),
+            "display_date": (
+                (
+                    datetime.strptime(date_text, "%d/%m/%Y").strftime(
+                        "%d/%m/%Y"
+                    )
+                    + parsed_observed_at.strftime(" %H:%M")
+                )
+                if has_observed_at
+                else registered_date.strftime("%d/%m/%Y")
+            ),
+            "zone": zone,
+            "region": region,
+            "zone_region": f"{zone} ({region})",
+            "source": source,
+            "source_label": source_label,
+            "source_legacy": source_legacy,
+            "temperature": record.get(
+                "temperature", record.get("temperatura", "")
+            ),
+            "humidity": record.get("humidity", record.get("humedad", "")),
+            "wind": record.get("wind", record.get("viento", "")),
+            "rain": record.get("rain", record.get("lluvia", "")),
+            "_date": registered_date,
+        }
+        return item
+
     def alert_severity(record: dict) -> str:
         alerts = evaluate_record(record)
         alert_text = " | ".join(alerts).upper()
@@ -80,64 +161,101 @@ def create_app(
             return "yellow"
         return "normal"
 
+    def alert_badges(record: dict) -> list[dict[str, str]]:
+        badges = []
+        for alert in evaluate_record(record):
+            alert_upper = alert.upper()
+            if "ALERTA ROJA" in alert_upper:
+                severity = "red"
+            elif "ALERTA NARANJA" in alert_upper:
+                severity = "orange"
+            elif "ALERTA AMARILLA" in alert_upper:
+                severity = "yellow"
+            else:
+                severity = "normal"
+            badges.append({"text": alert, "severity": severity})
+        return badges
+
     def normalized_records() -> list[dict]:
         records = load_data(app.config["JSON_PATH"])
-        normalized = []
-        for record in records:
-            if not isinstance(record, dict):
-                continue
-            item = {
-                "date": normalize_date(record.get("date", record.get("fecha", ""))),
-                "zone": str(record.get("zone", record.get("zona", ""))),
-                "temperature": record.get("temperature", record.get("temperatura", "")),
-                "humidity": record.get("humidity", record.get("humedad", "")),
-                "wind": record.get("wind", record.get("viento", "")),
-                "rain": record.get("rain", record.get("lluvia", "")),
-            }
-            try:
-                item["_date"] = datetime.strptime(item["date"], "%d/%m/%Y")
-            except ValueError:
-                item["_date"] = datetime.min
-            normalized.append(item)
+        normalized = [
+            normalize_record(record)
+            for record in records
+            if isinstance(record, dict)
+        ]
         return sorted(normalized, key=lambda item: item["_date"], reverse=True)
 
-    def statistics_records() -> tuple[list[dict], str | None]:
-        manual_records = normalized_records()
-        try:
-            api_records = fetch_historical_records(
-                territories=configured_territories()
+    def cached_forecast_rows() -> list[dict]:
+        rows = []
+        for record in normalized_records():
+            if record["source"] != "open-meteo":
+                continue
+            rows.append(
+                {
+                    "territory": record["region"],
+                    "zone": record["zone"],
+                    "display_time": record["display_date"],
+                    "condition": "Caché local",
+                    "temperature": record["temperature"],
+                    "temperature_unit": "°C",
+                    "apparent_temperature": "N/D",
+                    "apparent_temperature_unit": "",
+                    "humidity": record["humidity"],
+                    "humidity_unit": "%",
+                    "precipitation": record["rain"],
+                    "precipitation_unit": "mm",
+                    "rain": record["rain"],
+                    "rain_unit": "mm",
+                    "wind_speed": record["wind"],
+                    "wind_speed_unit": "km/h",
+                    "source_label": record["source_label"],
+                }
             )
-            api_error_message = None
-        except (ApiConfigurationError, ApiError, TerritoryConfigurationError) as error:
-            logger.error("No se pudieron obtener estadísticas API: %s", error)
-            api_records = []
-            api_error_message = (
-                "No se pudieron obtener los datos históricos de Open-Meteo. "
-                "Se muestran los datos manuales disponibles."
-            )
+        return rows
 
+    def latest_ingest_label() -> str:
+        latest = None
+        for record in load_data(app.config["JSON_PATH"]):
+            if (record.get("source") or "manual") != "open-meteo":
+                continue
+            observed_at = str(record.get("observed_at", "")).strip()
+            if not observed_at:
+                continue
+            try:
+                parsed = datetime.fromisoformat(
+                    observed_at.replace("Z", "+00:00")
+                ).replace(tzinfo=None)
+            except ValueError:
+                continue
+            if latest is None or parsed > latest:
+                latest = parsed
+        return latest.strftime("%d/%m/%y %H:%M") if latest else "—"
+
+    def statistics_records() -> tuple[list[dict], str | None]:
+        records = normalized_records()
         records_by_key = {
-            (record["date"], record["zone"]): record
-            for record in manual_records
+            record_identity(record): record
+            for record in records
         }
-        for record in api_records:
-            records_by_key[(record["date"], record["zone"])] = record
-        return list(records_by_key.values()), api_error_message
+        return list(records_by_key.values()), None
 
     @app.route("/", methods=["GET", "POST"])
     def index():
         message = None
         message_type = "success"
+        api_error_message = None
+        form_values = request.form
         if request.method == "POST":
-            logger.info("Solicitud POST recibida en /")
             record = {
                 "date": normalize_date(request.form.get("date", "")),
                 "zone": request.form.get("zone", "").strip(),
+                "region": request.form.get("region", "").strip(),
                 "temperature": request.form.get("temperature", ""),
                 "humidity": request.form.get("humidity", ""),
                 "wind": request.form.get("wind", ""),
                 "rain": request.form.get("rain", ""),
                 "source": "manual",
+                "observed_at": datetime.now().strftime("%Y-%m-%dT%H:%M"),
             }
             try:
                 record["temperature"] = float(str(record["temperature"]).replace(",", "."))
@@ -148,13 +266,17 @@ def create_app(
                 record = {}
 
             if not record:
-                logger.warning("Formulario rechazado: campos numéricos inválidos")
+                logger.warning(
+                    "Formulario rechazado: campos numéricos inválidos",
+                    extra={"context": {"route": "/"}},
+                )
                 message = "Todos los campos numéricos deben contener números."
                 message_type = "error"
             else:
                 validations = (
                     (validate_date(record["date"]), "La fecha no es válida."),
                     (validate_zone(record["zone"], VALID_ZONES), "La zona no es válida."),
+                    (bool(record["region"]), "La región no puede estar vacía."),
                     (validate_temperature(record["temperature"]), "La temperatura está fuera de rango."),
                     (validate_humidity(record["humidity"]), "La humedad está fuera de rango."),
                     (validate_wind(record["wind"]), "El viento está fuera de rango."),
@@ -162,7 +284,15 @@ def create_app(
                 )
                 errors = [text for valid, text in validations if not valid]
                 if errors:
-                    logger.warning("Formulario rechazado: %s", " | ".join(errors))
+                    logger.warning(
+                        "Formulario rechazado",
+                        extra={
+                            "context": {
+                                "route": "/",
+                                "errors": errors,
+                            }
+                        },
+                    )
                     message = " ".join(errors)
                     message_type = "error"
                 else:
@@ -170,68 +300,102 @@ def create_app(
                     if add_record(data, record):
                         save_data(app.config["JSON_PATH"], data)
                         alerts = evaluate_record(record)
+                        log_alerted_record(record, alerts, "web")
                         logger.info(
-                            "Registro guardado: %s - %s",
-                            record["zone"],
-                            record["date"],
+                            "Registro guardado",
+                            extra={
+                                "context": {
+                                    "route": "/",
+                                    "zone": record["zone"],
+                                    "date": record["date"],
+                                }
+                            },
                         )
                         message = "Registro guardado correctamente." if not alerts else "Registro guardado con alertas activadas: " + " | ".join(alerts)
                         message_type = "warning" if alerts else "success"
+                        form_values = {}
                     else:
                         logger.warning(
-                            "Registro duplicado rechazado: %s - %s",
-                            record["zone"],
-                            record["date"],
+                            "Registro duplicado rechazado",
+                            extra={
+                                "context": {
+                                    "route": "/",
+                                    "zone": record["zone"],
+                                    "date": record["date"],
+                                }
+                            },
                         )
                         message = "Ya existe un registro para esa fecha y zona."
                         message_type = "error"
 
         zone_filter = request.args.get("zone", "Todas")
-        date_filter = normalize_date(request.args.get("date", "")) if request.args.get("date") else ""
-        alerts_only = request.args.get("alerts") == "1"
-
-        manual_records = normalized_records()
-        try:
-            api_records = fetch_measurement_records(
-                territories=configured_territories()
-            )
-            api_error_message = None
-        except (ApiConfigurationError, ApiError, TerritoryConfigurationError) as error:
-            logger.error("No se pudieron obtener las mediciones API: %s", error)
-            api_records = []
-            api_error_message = (
-                "No se pudieron obtener las mediciones de Open-Meteo. "
-                "Inténtalo de nuevo más tarde."
-            )
-        records_by_key = {
-            (record["date"], record["zone"]): record
-            for record in manual_records
-        }
-        for record in api_records:
-            records_by_key[(record["date"], record["zone"])] = record
-        records = list(records_by_key.values())
-        records.sort(
-            key=lambda record: datetime.strptime(
-                record["date"], "%d/%m/%Y"
-            ),
-            reverse=True,
+        region_filter = request.args.get("region", "Todas")
+        date_from = date_for_input(
+            request.args.get("date_from")
+            or request.args.get("date", "")
         )
+        date_to = date_for_input(
+            request.args.get("date_to")
+            or request.args.get("date", "")
+        )
+        alerts_only = request.args.get("alerts") == "1"
+        region_options = regions_by_zone()
+        if zone_filter != "Todas":
+            available_regions = region_options.get(zone_filter, [])
+            if region_filter != "Todas" and region_filter not in available_regions:
+                region_filter = "Todas"
+        elif region_filter != "Todas":
+            all_regions = {
+                region
+                for regions in region_options.values()
+                for region in regions
+            }
+            if region_filter not in all_regions:
+                region_filter = "Todas"
+
+        records = normalized_records()
+        records.sort(key=lambda record: record["_date"], reverse=True)
         if zone_filter != "Todas":
             records = [record for record in records if record["zone"] == zone_filter]
-        if date_filter:
-            records = [record for record in records if record["date"] == date_filter]
+        if region_filter != "Todas":
+            records = [
+                record
+                for record in records
+                if record["region"] == region_filter
+            ]
+        if date_from:
+            from_date = datetime.strptime(date_from, "%Y-%m-%d").date()
+            records = [
+                record
+                for record in records
+                if record["_date"].date() >= from_date
+            ]
+        if date_to:
+            to_date = datetime.strptime(date_to, "%Y-%m-%d").date()
+            records = [
+                record
+                for record in records
+                if record["_date"].date() <= to_date
+            ]
 
         for record in records:
             record["alerts"] = evaluate_record(record)
+            record["alert_badges"] = alert_badges(record)
             record["severity"] = alert_severity(record)
         if alerts_only:
             records = [record for record in records if record["alerts"]]
         logger.info(
-            "Consulta de mediciones: zona=%s, fecha=%s, alertas=%s, total=%d",
-            zone_filter,
-            date_filter or "-",
-            alerts_only,
-            len(records),
+            "Consulta de mediciones realizada",
+            extra={
+                "context": {
+                    "zone": zone_filter,
+                    "region": region_filter,
+                    "date_from": date_from or "-",
+                    "date_to": date_to or "-",
+                    "alerts_only": alerts_only,
+                    "records": len(records),
+                }
+            },
         )
 
         try:
@@ -249,7 +413,9 @@ def create_app(
             records=page_records,
             zones=VALID_ZONES,
             zone_filter=zone_filter,
-            date_filter=date_filter,
+            region_filter=region_filter,
+            date_from=date_from,
+            date_to=date_to,
             alerts_only=alerts_only,
             message=message,
             message_type=message_type,
@@ -257,6 +423,37 @@ def create_app(
             page=page,
             total_pages=total_pages,
             total_records=len(records),
+            last_ingest=latest_ingest_label(),
+            form_values=form_values,
+            form_date=date_for_input(form_values.get("date", "")),
+            regions_by_zone=region_options,
+        )
+
+    @app.route("/ingesta-automatica", methods=["POST"])
+    def automatic_ingestion():
+        result = ingest_current_weather(
+            json_path=app.config["JSON_PATH"],
+        )
+        if result["status"] == "cache":
+            message = (
+                "API temporalmente limitada; se muestran datos "
+                "de la caché local."
+            )
+            status = "warning"
+        else:
+            message = (
+                "Ingesta automática completada: "
+                f"{result['inserted']} insertados, "
+                f"{result['updated']} actualizados, "
+                f"{result['unchanged']} sin cambios."
+            )
+            status = "success"
+        return redirect(
+            url_for(
+                "forecast",
+                ingestion_status=status,
+                ingestion_message=message,
+            )
         )
 
     @app.route("/estadisticas")
@@ -269,10 +466,14 @@ def create_app(
         records, api_error_message = statistics_records()
         averages = calculate_averages(records, period, selected_zone)
         logger.info(
-            "Consulta de estadísticas: periodo=%s, zona=%s, filas=%d",
-            period,
-            zone,
-            len(averages),
+            "Consulta de estadísticas realizada",
+            extra={
+                "context": {
+                    "period": period,
+                    "zone": zone,
+                    "rows": len(averages),
+                }
+            },
         )
 
         period_labels = {
@@ -331,20 +532,44 @@ def create_app(
     @app.route("/prevision")
     def forecast():
         zone_filter = request.args.get("zone", "Todas")
-        territory_filter = request.args.get("territory", "Todos")
+        region_filter = request.args.get(
+            "region",
+            request.args.get("territory", "Todas"),
+        )
+        date_from = date_for_input(request.args.get("date_from", ""))
+        date_to = date_for_input(request.args.get("date_to", ""))
         if zone_filter not in ("Todas", *VALID_ZONES):
             zone_filter = "Todas"
-        if territory_filter not in ("Todos", *TERRITORY_NAMES):
-            territory_filter = "Todos"
+        region_options = regions_by_zone()
+        available_regions = (
+            region_options.get(zone_filter, [])
+            if zone_filter != "Todas"
+            else [
+                region
+                for regions in region_options.values()
+                for region in regions
+            ]
+        )
+        if region_filter != "Todas" and region_filter not in available_regions:
+            region_filter = "Todas"
 
         forecast_rows = []
         error_message = None
+        ingestion_message = request.args.get("ingestion_message")
+        ingestion_status = request.args.get("ingestion_status")
+        last_ingest = latest_ingest_label()
         try:
-            forecast_rows = fetch_current_forecasts(
-                territories=configured_territories()
-            )
+            forecast_rows = cached_forecast_rows()
         except (ApiConfigurationError, ApiError, TerritoryConfigurationError) as error:
-            logger.error("No se pudo obtener la previsión: %s", error)
+            logger.error(
+                "No se pudo obtener la previsión",
+                extra={
+                    "context": {
+                        "operation": "current_forecast",
+                        "error": str(error),
+                    }
+                },
+            )
             error_message = (
                 "No se pudo obtener la previsión de Open-Meteo. "
                 "Inténtalo de nuevo más tarde."
@@ -354,11 +579,31 @@ def create_app(
             forecast_rows = [
                 row for row in forecast_rows if row["zone"] == zone_filter
             ]
-        if territory_filter != "Todos":
+        if region_filter != "Todas":
             forecast_rows = [
                 row
                 for row in forecast_rows
-                if row["territory"] == territory_filter
+                if row["territory"] == region_filter
+            ]
+        if date_from:
+            from_date = datetime.strptime(date_from, "%Y-%m-%d").date()
+            forecast_rows = [
+                row
+                for row in forecast_rows
+                if datetime.strptime(
+                    row["display_time"][:10],
+                    "%d/%m/%Y",
+                ).date() >= from_date
+            ]
+        if date_to:
+            to_date = datetime.strptime(date_to, "%Y-%m-%d").date()
+            forecast_rows = [
+                row
+                for row in forecast_rows
+                if datetime.strptime(
+                    row["display_time"][:10],
+                    "%d/%m/%Y",
+                ).date() <= to_date
             ]
 
         return render_template(
@@ -367,8 +612,14 @@ def create_app(
             zones=VALID_ZONES,
             territory_names=TERRITORY_NAMES,
             zone_filter=zone_filter,
-            territory_filter=territory_filter,
+            region_filter=region_filter,
+            date_from=date_from,
+            date_to=date_to,
+            regions_by_zone=region_options,
             error_message=error_message,
+            ingestion_message=ingestion_message,
+            ingestion_status=ingestion_status,
+            last_ingest=last_ingest,
         )
 
     @app.route("/configuracion", methods=["GET", "POST"])
@@ -396,7 +647,15 @@ def create_app(
                 )
                 message = f"{territory_name} se movió a la zona {zone}."
         except TerritoryConfigurationError as error:
-            logger.error("No se pudo guardar la configuración: %s", error)
+            logger.error(
+                "No se pudo guardar la configuración",
+                extra={
+                    "context": {
+                        "operation": "zone_assignment",
+                        "error": str(error),
+                    }
+                },
+            )
             message = str(error)
             message_type = "error"
 
@@ -423,17 +682,32 @@ def create_app(
         if zone != "Todas":
             records = [record for record in records if record["zone"] == zone]
         logger.info(
-            "Exportación de mediciones: zona=%s, registros=%d",
-            zone,
-            len(records),
+            "Exportación de mediciones realizada",
+            extra={
+                "context": {
+                    "zone": zone,
+                    "records": len(records),
+                }
+            },
         )
 
         output = io.StringIO(newline="")
         writer = csv.writer(output)
-        writer.writerow(["Fecha", "Zona", "Temperatura (°C)", "Humedad (%)", "Viento (km/h)", "Lluvia (mm)"])
+        writer.writerow([
+            "Fecha",
+            "Zona (Región)",
+            "Fuente / Origen",
+            "Temperatura (°C)",
+            "Humedad (%)",
+            "Viento (km/h)",
+            "Lluvia (mm)",
+        ])
         for record in records:
             writer.writerow([
-                record["date"], record["zone"], record["temperature"],
+                record["display_date"],
+                record["zone_region"],
+                record["source_label"],
+                record["temperature"],
                 record["humidity"], record["wind"], record["rain"],
             ])
         return Response(
@@ -452,10 +726,14 @@ def create_app(
         records, _ = statistics_records()
         averages = calculate_averages(records, period, selected_zone)
         logger.info(
-            "Exportación de estadísticas: periodo=%s, zona=%s, filas=%d",
-            period,
-            zone,
-            len(averages),
+            "Exportación de estadísticas realizada",
+            extra={
+                "context": {
+                    "period": period,
+                    "zone": zone,
+                    "rows": len(averages),
+                }
+            },
         )
 
         output = io.StringIO(newline="")

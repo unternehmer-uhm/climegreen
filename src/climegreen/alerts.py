@@ -1,6 +1,9 @@
 """Climate alert evaluation for heat, wind, and rain."""
 
+import logging
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 DISPLAY_LEVELS = {"RED": "ROJA", "YELLOW": "AMARILLA", "ORANGE": "NARANJA"}
 DISPLAY_REASONS = {
@@ -50,6 +53,34 @@ def evaluate_record(record: dict[str, Any]) -> list[str]:
         temperature=float(record["temperature"]),
         wind=float(record["wind"]),
         rain=float(record["rain"]),
+    )
+
+
+def log_alerted_record(
+    record: dict[str, Any],
+    alerts: list[str],
+    origin: str,
+) -> None:
+    """Log a persisted record when one or more alerts are active."""
+    if not alerts:
+        return
+    logger.warning(
+        "Registro generado con alertas",
+        extra={
+            "context": {
+                "event": "record_with_alerts",
+                "origin": origin,
+                "source": record.get("source") or "manual",
+                "date": record.get("date"),
+                "zone": record.get("zone"),
+                "temperature": record.get("temperature"),
+                "humidity": record.get("humidity"),
+                "wind": record.get("wind"),
+                "rain": record.get("rain"),
+                "alerts": alerts,
+                "alert_count": len(alerts),
+            }
+        },
     )
 
 
