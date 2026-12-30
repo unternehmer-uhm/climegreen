@@ -14,7 +14,11 @@ SRC_DIR = Path(__file__).resolve().parents[1]
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from climegreen.alerts import evaluate_record, format_alert_block
+from climegreen.alerts import (
+    evaluate_record,
+    format_alert_block,
+    log_alerted_record,
+)
 from climegreen.config import JSON_PATH, VALID_ZONES
 from climegreen.logging_config import configure_logging
 from climegreen.stats import calculate_averages
@@ -418,6 +422,7 @@ class ClimeGreenApp:
         alerts = evaluate_record(record)
         alert_text = format_alert_block(alerts)
         save_data(self.json_path, self.data)
+        log_alerted_record(record, alerts, "gui")
 
         self._show_alert_popup(alerts, alert_text)
         self._write_details(format_alert_block(alerts, zone=record["zone"]))

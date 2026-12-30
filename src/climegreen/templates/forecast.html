@@ -5,20 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Previsión - ClimeGreen</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <script src="https://unpkg.com/lucide@latest" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <div>
-      <p class="eyebrow">Resiliencia urbana</p>
-      <h1>ClimeGreen</h1>
-    </div>
-    <nav>
-      <a href="{{ url_for('index') }}">Mediciones</a>
-      <a href="{{ url_for('statistics') }}">Estadísticas</a>
-      <a class="active" href="{{ url_for('forecast') }}">Previsión</a>
-      <a href="{{ url_for('configuration') }}">Configuración</a>
-    </nav>
-  </header>
+  <div class="app-shell">
+    {% include '_sidebar.html' %}
+    <div class="app-main">
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">Sistema municipal de monitorización climática</p>
+          <h1>CLIMEGREEN — Ayuntamiento de Resiliencia Urbana y Smart City</h1>
+          <p>Resiliencia urbana · Monitorización climática</p>
+        </div>
+        <div class="header-actions">
+          <span class="status-badge"><i data-lucide="clock-3"></i>Última ingesta {{ last_ingest or '—' }}</span>
+          <form method="post" action="{{ url_for('automatic_ingestion') }}" id="ingesta">
+            <button class="button primary" type="submit">
+              <i data-lucide="zap"></i>
+              Ingesta automática
+            </button>
+          </form>
+        </div>
+      </header>
 
   <main class="forecast-page">
     <section class="forecast-heading">
@@ -33,23 +41,34 @@
     {% if error_message %}
     <div class="notice error">{{ error_message }}</div>
     {% endif %}
+    {% if ingestion_message %}
+    <div class="notice {{ 'warning' if ingestion_status == 'warning' else 'success' }}">
+      {{ ingestion_message }}
+    </div>
+    {% endif %}
 
     <form method="get" class="filters forecast-filters">
       <label>Zona
-        <select name="zone">
+        <select name="zone" id="forecast-filter-zone">
           <option>Todas</option>
           {% for zone in zones %}
           <option {{ 'selected' if zone_filter == zone }}>{{ zone }}</option>
           {% endfor %}
         </select>
       </label>
-      <label>Territorio
-        <select name="territory">
-          <option>Todos</option>
-          {% for territory in territory_names %}
-          <option {{ 'selected' if territory_filter == territory }}>{{ territory }}</option>
+      <label>Región
+        <select name="region" id="forecast-filter-region" data-selected-region="{{ region_filter }}">
+          <option value="Todas">Todas</option>
+          {% for region in regions_by_zone.get(zone_filter, []) %}
+          <option value="{{ region }}" {{ 'selected' if region_filter == region }}>{{ region }}</option>
           {% endfor %}
         </select>
+      </label>
+      <label>Desde
+        <input type="date" name="date_from" value="{{ date_from }}">
+      </label>
+      <label>Hasta
+        <input type="date" name="date_to" value="{{ date_to }}">
       </label>
       <button type="submit">Filtrar</button>
       <a class="button secondary" href="{{ url_for('forecast') }}">Limpiar filtros</a>
@@ -59,22 +78,20 @@
       <table class="forecast-table">
         <thead>
           <tr>
-            <th>Territorio</th><th>Zona</th><th>Hora</th><th>Estado</th>
-            <th>Temperatura</th><th>Sensación</th><th>Humedad</th>
-            <th>Precipitación</th><th>Lluvia</th><th>Viento</th>
+            <th>Fecha y Hora</th><th>Zona</th><th>Ciudad o Región</th><th>Estado</th>
+            <th>Temperatura</th><th>Humedad</th>
+            <th>Lluvia</th><th>Viento</th>
           </tr>
         </thead>
         <tbody>
           {% for row in forecast_rows %}
           <tr>
-            <td data-label="Territorio">{{ row.territory }}</td>
+            <td class="mono" data-label="Hora">{{ row.display_time }}</td>
             <td data-label="Zona">{{ row.zone }}</td>
-            <td class="mono" data-label="Hora">{{ row.time }}</td>
+            <td data-label="Territorio">{{ row.territory }}</td>
             <td data-label="Estado">{{ row.condition }}</td>
             <td class="num" data-label="Temperatura">{{ row.temperature }} {{ row.temperature_unit }}</td>
-            <td class="num" data-label="Sensación">{{ row.apparent_temperature }} {{ row.apparent_temperature_unit }}</td>
             <td class="num" data-label="Humedad">{{ row.humidity }} {{ row.humidity_unit }}</td>
-            <td class="num" data-label="Precipitación">{{ row.precipitation }} {{ row.precipitation_unit }}</td>
             <td class="num" data-label="Lluvia">{{ row.rain }} {{ row.rain_unit }}</td>
             <td class="num" data-label="Viento">{{ row.wind_speed }} {{ row.wind_speed_unit }}</td>
           </tr>
@@ -85,5 +102,35 @@
       </table>
     </div>
   </main>
+    </div>
+  </div>
+  <script>
+    const forecastRegionOptions = {{ regions_by_zone | tojson }};
+    const forecastZone = document.querySelector('#forecast-filter-zone');
+    const forecastRegion = document.querySelector('#forecast-filter-region');
+    function updateForecastRegions() {
+      if (!forecastZone || !forecastRegion) return;
+      const selected = forecastRegion.dataset.selectedRegion || '';
+      const options = forecastZone.value === 'Todas'
+        ? [...new Set(Object.values(forecastRegionOptions).flat())]
+        : (forecastRegionOptions[forecastZone.value] || []);
+      forecastRegion.innerHTML = '<option value="Todas">Todas</option>';
+      options.forEach((region) => {
+        const option = document.createElement('option');
+        option.value = region;
+        option.textContent = region;
+        option.selected = region === selected;
+        forecastRegion.appendChild(option);
+      });
+      forecastRegion.dataset.selectedRegion = '';
+    }
+    if (forecastZone) {
+      forecastZone.addEventListener('change', updateForecastRegions);
+      updateForecastRegions();
+    }
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.lucide) window.lucide.createIcons();
+    });
+  </script>
 </body>
 </html>

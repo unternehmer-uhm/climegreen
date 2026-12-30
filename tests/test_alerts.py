@@ -1,8 +1,15 @@
 """Unit tests for climate alerts."""
 
+import logging
+
 import pytest
 
-from climegreen.alerts import evaluate_alerts, evaluate_record, format_alert_block
+from climegreen.alerts import (
+    evaluate_alerts,
+    evaluate_record,
+    format_alert_block,
+    log_alerted_record,
+)
 
 
 def test_no_alerts_in_normal_conditions() -> None:
@@ -86,3 +93,44 @@ def test_format_alert_block_with_and_without_alerts() -> None:
     output = format_alert_block(["ALERTA NARANJA POR VIENTO"], zone="Centro")
     assert "Protocolos activados en Centro:" in output
     assert "ALERTA NARANJA POR VIENTO" in output
+
+
+def test_log_alerted_record_records_event_and_context(caplog) -> None:
+    record = {
+        "date": "23/12/2026",
+        "zone": "Centro",
+        "temperature": 41,
+        "humidity": 30,
+        "wind": 75,
+        "rain": 45,
+        "source": "open-meteo",
+    }
+    alerts = evaluate_record(record)
+
+    with caplog.at_level(logging.WARNING, logger="climegreen.alerts"):
+        log_alerted_record(record, alerts, "ingestion")
+
+    assert len(caplog.records) == 1
+    entry = caplog.records[0]
+    assert entry.levelname == "WARNING"
+    assert entry.context["event"] == "record_with_alerts"
+    assert entry.context["origin"] == "ingestion"
+    assert entry.context["source"] == "open-meteo"
+    assert entry.context["alerts"] == alerts
+    assert entry.context["alert_count"] == 3
+
+
+def test_log_alerted_record_does_not_log_normal_record(caplog) -> None:
+    record = {
+        "date": "23/12/2026",
+        "zone": "Centro",
+        "temperature": 24,
+        "humidity": 50,
+        "wind": 10,
+        "rain": 0,
+    }
+
+    with caplog.at_level(logging.WARNING, logger="climegreen.alerts"):
+        log_alerted_record(record, [], "console")
+
+    assert caplog.records == []

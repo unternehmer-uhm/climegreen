@@ -1,0 +1,29 @@
+<aside class="sidebar">
+  <a class="brand" href="{{ url_for('index') }}" aria-label="ClimeGreen">
+    <img src="{{ url_for('static', filename='logo.jpeg') }}" alt="ClimeGreen">
+  </a>
+
+  <nav class="sidebar-nav" aria-label="Navegación principal">
+    <a class="{{ 'active' if request.endpoint == 'index' and not request.args.get('alerts') }}" href="{{ url_for('index') }}">
+      <i data-lucide="layout-dashboard"></i>
+      <span>Mediciones</span>
+    </a>
+    <a class="{{ 'active' if request.endpoint == 'forecast' }}" href="{{ url_for('forecast') }}">
+      <i data-lucide="refresh-cw"></i>
+      <span>Ingesta</span>
+    </a>
+    <a class="{{ 'active' if request.endpoint == 'statistics' }}" href="{{ url_for('statistics') }}">
+      <i data-lucide="line-chart"></i>
+      <span>Estadísticas</span>
+    </a>
+    <a class="{{ 'active' if request.endpoint == 'configuration' }}" href="{{ url_for('configuration') }}">
+      <i data-lucide="settings"></i>
+      <span>Configuración</span>
+    </a>
+  </nav>
+
+  <div class="sidebar-footer">
+    <span class="status-dot"></span>
+    <span>Panel local activo</span>
+  </div>
+</aside>

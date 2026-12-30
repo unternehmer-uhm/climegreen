@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import tempfile
 from dataclasses import dataclass
@@ -78,6 +79,7 @@ SPANISH_TERRITORIES = (
 )
 
 TERRITORY_NAMES = tuple(territory.name for territory in SPANISH_TERRITORIES)
+logger = logging.getLogger(__name__)
 
 
 class TerritoryConfigurationError(RuntimeError):
@@ -95,16 +97,39 @@ def load_zone_assignments(
             data: Any = json.load(file)
     except FileNotFoundError:
         return defaults
-    except (OSError, json.JSONDecodeError) as error:
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as error:
+        logger.warning(
+            "No se pudo cargar la configuración de territorios",
+            extra={
+                "context": {
+                    "config_path": str(path),
+                    "error": str(error),
+                }
+            },
+        )
         raise TerritoryConfigurationError(
             f"No se pudo leer la configuración de territorios: {error}"
         ) from error
 
     if not isinstance(data, dict):
+        logger.warning(
+            "Configuración de territorios con formato inválido",
+            extra={"context": {"config_path": str(path)}},
+        )
         raise TerritoryConfigurationError(
             "La configuración de territorios debe ser un objeto JSON"
         )
     if set(data) != set(defaults):
+        logger.warning(
+            "Configuración de territorios incompleta",
+            extra={
+                "context": {
+                    "config_path": str(path),
+                    "configured": len(data),
+                    "required": len(defaults),
+                }
+            },
+        )
         raise TerritoryConfigurationError(
             "La configuración de territorios no contiene todos los territorios"
         )
@@ -113,6 +138,16 @@ def load_zone_assignments(
     valid_zones = set(VALID_ZONES)
     for name, zone in data.items():
         if zone not in valid_zones:
+            logger.warning(
+                "Zona inválida en la configuración de territorios",
+                extra={
+                    "context": {
+                        "config_path": str(path),
+                        "territory": name,
+                        "zone": zone,
+                    }
+                },
+            )
             raise TerritoryConfigurationError(
                 f"La zona '{zone}' no es válida para {name}"
             )
@@ -135,9 +170,9 @@ def save_zone_assignments(
         raise TerritoryConfigurationError("La configuración contiene una zona inválida")
 
     path = Path(config_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
     temporary: Path | None = None
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
@@ -150,7 +185,25 @@ def save_zone_assignments(
         if path.exists():
             shutil.copy2(path, path.with_suffix(path.suffix + ".bak"))
         temporary.replace(path)
+        logger.info(
+            "Configuración de territorios guardada",
+            extra={
+                "context": {
+                    "config_path": str(path),
+                    "territories": len(assignments),
+                }
+            },
+        )
     except OSError as error:
+        logger.exception(
+            "No se pudo guardar la configuración de territorios",
+            extra={
+                "context": {
+                    "config_path": str(path),
+                    "error": str(error),
+                }
+            },
+        )
         raise TerritoryConfigurationError(
             f"No se pudo guardar la configuración de territorios: {error}"
         ) from error

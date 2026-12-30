@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from .alerts import evaluate_record, format_alert_block
+from .alerts import evaluate_record, format_alert_block, log_alerted_record
 from .config import JSON_PATH, VALID_ZONES
-from .ingestion import ingest_current_weather
+from .ingestion import ingest_current_weather, ingest_historical_weather
 from .logging_config import configure_logging
 from .storage import add_record, filter_by_zone, load_data, save_data
 from .validations import (
@@ -79,8 +79,10 @@ def register_record() -> None:
         print("Ya existe un registro para esa fecha y zona.")
         return
     save_data(JSON_PATH, data)
+    alerts = evaluate_record(record)
+    log_alerted_record(record, alerts, "console")
     print("\nRegistro guardado correctamente.")
-    print(format_alert_block(evaluate_record(record), zone=record["zone"]))
+    print(format_alert_block(alerts, zone=record["zone"]))
 
 
 def show_records() -> None:
@@ -121,8 +123,8 @@ def show_history() -> None:
 
 
 def ingest_external_weather() -> None:
-    """Run automatic ingestion and report saved or cached records."""
-    print("\nIniciando ingesta automática de Open-Meteo...")
+    """Run instant automatic ingestion and report saved or cached records."""
+    print("\nIniciando ingesta automática del momento actual...")
     result = ingest_current_weather()
     if result["status"] == "cache":
         print("No fue posible actualizar la API:")
@@ -148,6 +150,22 @@ def ingest_external_weather() -> None:
         )
 
 
+def ingest_historical_weather_external() -> None:
+    """Run the explicit 90-day historical ingestion."""
+    print("\nIniciando ingesta histórica de 90 días...")
+    result = ingest_historical_weather()
+    if result["status"] == "cache":
+        print("No fue posible actualizar la API:")
+        print(f"- {result['error']}")
+        print("Se muestran los registros disponibles en caché.")
+        return
+    print(
+        f"Ingesta histórica completada: {result['inserted']} insertados, "
+        f"{result['updated']} actualizados, "
+        f"{result['unchanged']} sin cambios."
+    )
+
+
 def run_console() -> None:
     """Run the interactive console menu."""
     configure_logging()
@@ -156,10 +174,11 @@ def run_console() -> None:
         print("1) Registrar medición")
         print("2) Consultar por zona")
         print("3) Histórico")
-        print("4) Ingesta automática")
-        print("5) Salir")
+        print("4) Ingesta automática (momento actual)")
+        print("5) Ingesta histórica (90 días)")
+        print("6) Salir")
         try:
-            option = input("Selecciona una opción (1-5): ").strip()
+            option = input("Selecciona una opción (1-6): ").strip()
         except (KeyboardInterrupt, EOFError):
             print("\nHasta pronto.")
             return
@@ -172,6 +191,8 @@ def run_console() -> None:
         elif option == "4":
             ingest_external_weather()
         elif option == "5":
+            ingest_historical_weather_external()
+        elif option == "6":
             print("Hasta pronto.")
             return
         else:

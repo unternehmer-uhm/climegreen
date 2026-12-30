@@ -13,7 +13,7 @@ SEED = [
     {"date": "05/01/2025", "zone": "Centro", "temperature": 7.5, "humidity": 70.0, "wind": 20.0, "rain": 0.0},
     {"date": "05/01/2025", "zone": "Sur", "temperature": 4.3, "humidity": 76.2, "wind": 25.7, "rain": 0.0},
 ]
-NEW = {"date": "06/01/2025", "zone": "Sur", "temperature": 21.5, "humidity": 55.0, "wind": 10.0, "rain": 0.0}
+NEW = {"date": "06/01/2025", "zone": "Sur", "region": "Cádiz", "temperature": 21.5, "humidity": 55.0, "wind": 10.0, "rain": 0.0}
 
 
 class FakeTables:
@@ -62,14 +62,15 @@ def seed_file(tmp_path):
 
 
 def test_row_id_is_stable_and_safe():
-    assert row_id(SEED[0]) == "05-01-2025_centro"
+    assert row_id(SEED[0]) == "2025-01-05_centro_manual"
     assert re.fullmatch(r"[a-z0-9._-]+", row_id({"date": "1/2/2026", "zone": "Peña Ñú"}))
 
 
 def test_load_data_seeds_empty_table_from_json(tables, tmp_path):
     storage = make_storage(tables)
 
-    assert storage.load_data(seed_file(tmp_path)) == SEED
+    loaded = storage.load_data(seed_file(tmp_path))
+    assert loaded[0]["record_key"] == "2025-01-05|centro|manual"
     assert len(tables.rows) == 2
 
 
@@ -85,14 +86,20 @@ def test_load_data_reads_rows_returned_as_sdk_models(tables):
         def list_rows(self, database_id, table_id, queries=None):
             return SimpleNamespace(rows=[Row()], total=1)
 
-    assert TableStorage(ModelTables(), "climegreen", "mediciones").load_data() == [SEED[0]]
+    loaded = TableStorage(
+        ModelTables(),
+        "climegreen",
+        "mediciones",
+    ).load_data()
+    assert loaded[0]["record_key"] == "2025-01-05|centro|manual"
 
 
 def test_load_data_reads_table_and_ignores_missing_file(tables, tmp_path):
     storage = make_storage(tables)
     storage.load_data(seed_file(tmp_path))
 
-    assert storage.load_data(tmp_path / "missing.json") == SEED
+    loaded = storage.load_data(tmp_path / "missing.json")
+    assert loaded[0]["record_key"] == "2025-01-05|centro|manual"
 
 
 def test_add_and_save_store_new_record(tables):
@@ -103,7 +110,9 @@ def test_add_and_save_store_new_record(tables):
     assert storage.add_record(data, NEW) is True
     storage.save_data(None, data + [NEW])
 
-    assert stored(tables, NEW) == NEW
+    stored_new = stored(tables, NEW)
+    assert stored_new["record_key"] == "2025-01-06|sur|cadiz|manual"
+    assert stored_new["region"] == "Cádiz"
 
 
 def test_add_record_rejects_existing_date_and_zone(tables):
@@ -157,7 +166,7 @@ def test_form_post_is_saved_in_the_table(tables, json_storage_web, tmp_path):
 
     install(web, make_storage(tables))
     web.app.config["JSON_PATH"] = seed_file(tmp_path)
-    form = {"date": "06/01/2025", "zone": "Sur", "temperature": "21.5", "humidity": "55", "wind": "10", "rain": "0"}
+    form = {"date": "06/01/2025", "zone": "Sur", "region": "Cádiz", "temperature": "21.5", "humidity": "55", "wind": "10", "rain": "0"}
     request = SimpleNamespace(
         method="POST",
         path="/",
@@ -174,7 +183,7 @@ def test_form_post_is_saved_in_the_table(tables, json_storage_web, tmp_path):
     assert status == 200
     assert "Registro guardado correctamente".encode("utf-8") in body
     assert row_id(NEW) in tables.rows
-    assert stored(tables, SEED[0]) == SEED[0]
+    assert stored(tables, SEED[0])["record_key"] == "2025-01-05|centro|manual"
 
 
 def test_table_storage_needs_the_appwrite_environment(monkeypatch):
